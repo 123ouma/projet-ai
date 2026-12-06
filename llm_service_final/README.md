@@ -142,3 +142,20 @@ cd llm_service_final
 Large model weights are not included in standard Git.
 Transfer the GGUF separately and create the Ollama model locally.
 
+
+## 10. Download the trained model
+
+GitHub Release:
+https://github.com/123ouma/projet-ai/releases/tag/llm-v1.0-rc3
+
+Download smartcampus-qlora-q4.gguf and place it inside
+llm_service_final/ollama/ alongside the two Modelfiles.
+
+From the project root:
+
+    cd llm_service_final/ollama
+    ollama create smartcampus-qlora -f Modelfile
+    ollama create smartcampus-qlora-chat -f Modelfile.smartcampus
+    ollama list
+
+Then follow section 4 to start the FastAPI service.
