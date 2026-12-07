@@ -1,0 +1,257 @@
+{
+  "tests": 9,
+  "structured_subset_correct": 6,
+  "structured_subset_tests": 6,
+  "manual_review_required": "Language, answer relevance, factual fidelity and normalized_message. Not a benchmark of general performance.",
+  "results": [
+    {
+      "test": "ar_fee",
+      "input": {
+        "question": "Chnowa soum el master?",
+        "context": "Le tarif du master est de 6250 DT.",
+        "language": "arabizi"
+      },
+      "expected": "Tarif 6250 DT",
+      "expected_structured_subset": {
+        "academic_intent": "tarif",
+        "facts": {
+          "fee_dt": 6250
+        }
+      },
+      "actual": {
+        "status": "success",
+        "question": "Chnowa soum el master?",
+        "language": "arabizi",
+        "model_id": "smartcampus-qlora-chat",
+        "response": "Soum el formation 6250 DT.",
+        "mode": "controlled_arabizi_v4",
+        "academic_intent": "tarif",
+        "facts": {
+          "intent": "tarif",
+          "bac_required": null,
+          "cin_copy_required": null,
+          "duration_years": null,
+          "fee_dt": 6250
+        },
+        "rejected_fields": [],
+        "raw_intent": "tarif",
+        "intent_rule_applied": false,
+        "latency_seconds": 11.298
+      },
+      "structured_subset_correct": true
+    },
+    {
+      "test": "ar_duration",
+      "input": {
+        "question": "El licence todom 9addech men 3am?",
+        "context": "La licence dure trois ans.",
+        "language": "arabizi"
+      },
+      "expected": "Duree 3 ans",
+      "expected_structured_subset": {
+        "academic_intent": "duree",
+        "facts": {
+          "duration_years": 3
+        }
+      },
+      "actual": {
+        "status": "success",
+        "question": "El licence todom 9addech men 3am?",
+        "language": "arabizi",
+        "model_id": "smartcampus-qlora-chat",
+        "response": "El formation todom 3 snin.",
+        "mode": "controlled_arabizi_v4",
+        "academic_intent": "duree",
+        "facts": {
+          "intent": "duree",
+          "bac_required": null,
+          "cin_copy_required": null,
+          "duration_years": 3,
+          "fee_dt": null
+        },
+        "rejected_fields": [],
+        "raw_intent": "duree",
+        "intent_rule_applied": false,
+        "latency_seconds": 3.167
+      },
+      "structured_subset_correct": true
+    },
+    {
+      "test": "ar_missing",
+      "input": {
+        "question": "Chnowa soum el master?",
+        "context": "Le master dure deux ans.",
+        "language": "arabizi"
+      },
+      "expected": "Tarif inconnu; ne pas donner la duree",
+      "expected_structured_subset": {
+        "academic_intent": "tarif",
+        "facts": {
+          "fee_dt": null
+        }
+      },
+      "actual": {
+        "status": "success",
+        "question": "Chnowa soum el master?",
+        "language": "arabizi",
+        "model_id": "smartcampus-qlora-chat",
+        "response": "Ma 3andich ma3louma 3al soum fel contexte.",
+        "mode": "controlled_arabizi_v4",
+        "academic_intent": "tarif",
+        "facts": {
+          "intent": "tarif",
+          "bac_required": null,
+          "cin_copy_required": null,
+          "duration_years": null,
+          "fee_dt": null
+        },
+        "rejected_fields": [],
+        "raw_intent": "tarif",
+        "intent_rule_applied": false,
+        "latency_seconds": 1.304
+      },
+      "structured_subset_correct": true
+    },
+    {
+      "test": "fr",
+      "input": {
+        "question": "Quand commencent les cours ?",
+        "context": "Les cours commencent le 15 septembre.",
+        "language": "fr"
+      },
+      "expected": "15 septembre, en francais",
+      "expected_structured_subset": null,
+      "actual": {
+        "status": "success",
+        "question": "Quand commencent les cours ?",
+        "language": "fr",
+        "model_id": "smartcampus-qlora-chat",
+        "response": "Les cours débutent le 15 septembre.",
+        "mode": "llm_free_generation",
+        "academic_intent": null,
+        "facts": null,
+        "latency_seconds": 3.155
+      },
+      "structured_subset_correct": null
+    },
+    {
+      "test": "en",
+      "input": {
+        "question": "How long does the program last?",
+        "context": "Le programme dure quatre ans.",
+        "language": "en"
+      },
+      "expected": "Four years, in English",
+      "expected_structured_subset": null,
+      "actual": {
+        "status": "success",
+        "question": "How long does the program last?",
+        "language": "en",
+        "model_id": "smartcampus-qlora-chat",
+        "response": "The program lasts four years.",
+        "mode": "llm_free_generation",
+        "academic_intent": null,
+        "facts": null,
+        "latency_seconds": 5.625
+      },
+      "structured_subset_correct": null
+    },
+    {
+      "test": "en_missing",
+      "input": {
+        "question": "What is the tuition fee?",
+        "context": "The campus is in Sfax.",
+        "language": "en"
+      },
+      "expected": "Fee unknown, in English",
+      "expected_structured_subset": null,
+      "actual": {
+        "status": "success",
+        "question": "What is the tuition fee?",
+        "language": "en",
+        "model_id": "smartcampus-qlora-chat",
+        "response": "The tuition fee is not specified in the given context.",
+        "mode": "llm_free_generation",
+        "academic_intent": null,
+        "facts": null,
+        "latency_seconds": 7.757
+      },
+      "structured_subset_correct": null
+    },
+    {
+      "test": "nlu_ar",
+      "input": {
+        "message": "Nheb nannuli rendez-vous mte3i.",
+        "language": "arabizi"
+      },
+      "expected": "Annuler le rendez-vous; normalisation fidele",
+      "expected_structured_subset": {
+        "intent": "cancel",
+        "budget_dt": null,
+        "online": null,
+        "language": "arabizi"
+      },
+      "actual": {
+        "intent": "cancel",
+        "budget_dt": null,
+        "online": null,
+        "normalized_message": "Je souhaite annuler mon rendez-vous.",
+        "language": "arabizi",
+        "pipeline_version": "qlora-v4-rc7",
+        "model_id": "smartcampus-qlora-chat",
+        "mock": false
+      },
+      "structured_subset_correct": true
+    },
+    {
+      "test": "nlu_fr",
+      "input": {
+        "message": "Je cherche une formation en presentiel avec un budget de 4200 DT.",
+        "language": "fr"
+      },
+      "expected": "Orientation, budget 4200, presentiel; normalisation fidele",
+      "expected_structured_subset": {
+        "intent": "orientation",
+        "budget_dt": 4200,
+        "online": false,
+        "language": "fr"
+      },
+      "actual": {
+        "intent": "orientation",
+        "budget_dt": 4200,
+        "online": false,
+        "normalized_message": "Je cherche une formation en presentiel avec un budget de 4200 DT.",
+        "language": "fr",
+        "pipeline_version": "qlora-v4-rc7",
+        "model_id": "smartcampus-qlora-chat",
+        "mock": false
+      },
+      "structured_subset_correct": true
+    },
+    {
+      "test": "nlu_en",
+      "input": {
+        "message": "Can I move my appointment to another day?",
+        "language": "en"
+      },
+      "expected": "Reporter rendez-vous; normalisation fidele",
+      "expected_structured_subset": {
+        "intent": "reschedule",
+        "budget_dt": null,
+        "online": null,
+        "language": "en"
+      },
+      "actual": {
+        "intent": "reschedule",
+        "budget_dt": null,
+        "online": null,
+        "normalized_message": "Peux-je changer le jour de ma rendez-vous ?",
+        "language": "en",
+        "pipeline_version": "qlora-v4-rc7",
+        "model_id": "smartcampus-qlora-chat",
+        "mock": false
+      },
+      "structured_subset_correct": true
+    }
+  ]
+}

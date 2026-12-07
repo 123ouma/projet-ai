@@ -4,3 +4,23 @@ node_modules/
 __pycache__/
 .venv/
 *.pyc
+/experiments/llm/datasets/*.bak*
+
+# Local editor and temporary files
+.vscode/
+test_python.py
+*.bak*
+
+# LLM models and checkpoints
+*.gguf
+*.safetensors
+*.bin
+checkpoints/
+outputs/
+huggingface/
+.ipynb_checkpoints/
+
+# Secrets and backups
+.env.*
+!.env.example
+*.bak*
