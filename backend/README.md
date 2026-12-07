@@ -70,27 +70,28 @@ Consultation publique ; les routes d'écriture exigent l'en-tête `X-Admin-Token
 
 ## Service LLM (SA-36)
 
-Le backend appelle le service LLM séparé d'Oumayma (`POST /v1/understand`, en-tête `X-API-Key`).
-Le LLM **comprend** la demande (intent, budget_dt, online) ; il ne donne pas encore de réponse
-factuelle sur les formations (ce sera le RAG).
+Le backend appelle le service LLM **local** d'Oumayma (`llm_service_final/`, RC3 : Qwen2.5-1.5B
+fine-tuné QLoRA, quantifié GGUF, servi par Ollama + FastAPI sur le port 8001) :
+
+| Service LLM | Utilisé par |
+|---|---|
+| `GET /health` | `GET /api/v1/assistant/health` (`running` = prêt, `model_missing` = modèle absent) |
+| `POST /understand` | `POST /api/v1/assistant/understand` et `/assistant/chat/{session_id}` |
+| `POST /generate` | client prêt (`llm.generate(question, context, language)`) pour le RAG (SA-54) |
 
 Variables dans `.env` :
 ```
-LLM_API_URL=http://127.0.0.1:8100            # avec Docker : http://host.docker.internal:8100
-LLM_API_KEY=<même clé que le service LLM>
+LLM_API_URL=http://127.0.0.1:8001
+LLM_API_KEY=                 # optionnelle : le service local n'exige pas de clé
 LLM_TIMEOUT_SECONDS=120
 ```
 
-Tester sans GPU : lancer le service LLM avec `LLM_MOCK_MODE=true` (réponses `"mock": true`,
-jamais de vraies prédictions), puis :
-```bash
-curl -X POST http://localhost:8000/api/v1/assistant/understand \
-  -H "Content-Type: application/json" \
-  -d '{"message":"Faskhouli demande préinscription mte3i.","language":"arabizi"}'
-```
-Langues : `fr`, `en`, `arabizi`, `tn` (pas de détection automatique).
-Erreurs : `503` si le LLM est injoignable ou trop lent, `502` si clé refusée ou réponse invalide.
-Remplacer Qwen par une version fine-tunée (QLoRA) se fait côté service LLM, sans changer ces routes.
+Lancer le service LLM : voir `llm_service_final/README.md` (installer le modèle dans Ollama,
+puis `python -m uvicorn api:app --host 127.0.0.1 --port 8001`).
+
+Langues : `fr`, `en`, `arabizi` (fournies par le frontend). Message : 600 caractères max.
+Erreurs : `503` si le service est injoignable ou pas prêt, `502` si la réponse est invalide ou si
+l'inférence échoue. Le service ne gère pas la mémoire : l'historique est géré par le backend (SA-37).
 
 ## Historique des conversations (SA-37)
 

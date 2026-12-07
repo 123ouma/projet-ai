@@ -5,7 +5,7 @@ fine-tunée (QLoRA) se fait côté service LLM, sans toucher aux routes du backe
 """
 from abc import ABC, abstractmethod
 
-from app.schemas.llm import Language, LLMHealthOut, UnderstandOut
+from app.schemas.llm import GenerateOut, Language, LLMHealthOut, UnderstandOut
 
 
 class LLMError(Exception):
@@ -30,6 +30,13 @@ class LLMClient(ABC):
         history (SA-37) : messages précédents [{"role": "user"|"assistant", "content": ...}],
         du plus ancien au plus récent. Absent ou vide = requête identique à SA-36.
         """
+
+    def generate(self, question: str, context: str, language: Language) -> GenerateOut:
+        """Rédige la réponse finale à partir d'un contexte (passages RAG, SA-54).
+
+        Contexte vide → le service répond qu'il ne dispose pas de l'information.
+        """
+        raise LLMUnavailableError("Ce client LLM ne sait pas générer de réponse.")
 
     @abstractmethod
     def health(self) -> LLMHealthOut:

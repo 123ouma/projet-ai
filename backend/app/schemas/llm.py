@@ -1,21 +1,21 @@
 """Schémas de l'intégration LLM (SA-36).
 
-Ils reprennent le contrat du service LLM d'Oumayma (SA-34, POST /v1/understand).
-Si le modèle change (ex. Qwen fine-tuné QLoRA), ce contrat ne change pas.
+Ils reprennent le contrat du service LLM local d'Oumayma (RC3 : Qwen2.5-1.5B QLoRA via Ollama,
+POST /understand et POST /generate). Si le modèle change, ce contrat ne change pas.
 """
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Language = Literal["fr", "en", "arabizi", "tn"]
+Language = Literal["fr", "en", "arabizi"]
 Intent = Literal["orientation", "information", "registration", "confirm", "reschedule", "cancel", "unclear"]
 
 
 class UnderstandIn(BaseModel):
-    message: str = Field(min_length=1, max_length=3000, description="Message de l'étudiant")
+    message: str = Field(min_length=1, max_length=600, description="Message de l'étudiant (600 caractères max, limite du service LLM)")
     language: Language = Field(
         default="fr",
-        description="Langue du message : fr, en, arabizi ou tn (pas de détection automatique pour l'instant)",
+        description="Langue du message : fr, en ou arabizi (fournie par le frontend, pas de détection automatique)",
     )
 
 
@@ -30,6 +30,17 @@ class UnderstandOut(BaseModel):
     pipeline_version: str
     model_id: str
     mock: bool = Field(description="true = réponse factice du mode mock, jamais une vraie inférence")
+
+
+class GenerateOut(BaseModel):
+    """Réponse rédigée par le LLM à partir d'un contexte (POST /generate du service RC3)."""
+
+    status: str = Field(description="success, ou unsupported_topic pour un sujet Arabizi non couvert")
+    response: str
+    mode: str = Field(description="llm_free_generation, controlled_arabizi_v4, missing_context…")
+    language: str
+    model_id: str
+    latency_seconds: float | None = None
 
 
 class LLMHealthOut(BaseModel):

@@ -368,7 +368,7 @@ export function ChatWindow() {
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 placeholder="Écrivez votre message…"
-                maxLength={3000}
+                maxLength={600}
                 aria-label="Votre message"
                 className="flex-1"
               />
