@@ -36,7 +36,7 @@
         "rejected_fields": [],
         "raw_intent": "tarif",
         "intent_rule_applied": false,
-        "latency_seconds": 12.638
+        "latency_seconds": 11.298
       },
       "structured_subset_correct": true
     },
@@ -72,7 +72,7 @@
         "rejected_fields": [],
         "raw_intent": "duree",
         "intent_rule_applied": false,
-        "latency_seconds": 4.011
+        "latency_seconds": 3.167
       },
       "structured_subset_correct": true
     },
@@ -108,7 +108,7 @@
         "rejected_fields": [],
         "raw_intent": "tarif",
         "intent_rule_applied": false,
-        "latency_seconds": 1.735
+        "latency_seconds": 1.304
       },
       "structured_subset_correct": true
     },
@@ -130,7 +130,7 @@
         "mode": "llm_free_generation",
         "academic_intent": null,
         "facts": null,
-        "latency_seconds": 4.459
+        "latency_seconds": 3.155
       },
       "structured_subset_correct": null
     },
@@ -152,7 +152,7 @@
         "mode": "llm_free_generation",
         "academic_intent": null,
         "facts": null,
-        "latency_seconds": 7.601
+        "latency_seconds": 5.625
       },
       "structured_subset_correct": null
     },
@@ -174,7 +174,7 @@
         "mode": "llm_free_generation",
         "academic_intent": null,
         "facts": null,
-        "latency_seconds": 7.171
+        "latency_seconds": 7.757
       },
       "structured_subset_correct": null
     },
@@ -197,7 +197,7 @@
         "online": null,
         "normalized_message": "Je souhaite annuler mon rendez-vous.",
         "language": "arabizi",
-        "pipeline_version": "qlora-v4-rc3",
+        "pipeline_version": "qlora-v4-rc7",
         "model_id": "smartcampus-qlora-chat",
         "mock": false
       },
@@ -220,9 +220,9 @@
         "intent": "orientation",
         "budget_dt": 4200,
         "online": false,
-        "normalized_message": "Je recherche une formation présentiel élémentaire avec un budget de 4200 DT.",
+        "normalized_message": "Je cherche une formation en presentiel avec un budget de 4200 DT.",
         "language": "fr",
-        "pipeline_version": "qlora-v4-rc3",
+        "pipeline_version": "qlora-v4-rc7",
         "model_id": "smartcampus-qlora-chat",
         "mock": false
       },
@@ -247,7 +247,7 @@
         "online": null,
         "normalized_message": "Peux-je changer le jour de ma rendez-vous ?",
         "language": "en",
-        "pipeline_version": "qlora-v4-rc3",
+        "pipeline_version": "qlora-v4-rc7",
         "model_id": "smartcampus-qlora-chat",
         "mock": false
       },

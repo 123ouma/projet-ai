@@ -159,3 +159,22 @@ From the project root:
     ollama list
 
 Then follow section 4 to start the FastAPI service.
+
+## RC7 - Robust multilingual understanding
+
+- Short Arabizi questions and spelling variants.
+- Support for IIT, ISB, ISA and 2I2S.
+- Optional conversation history.
+- Annual and monthly fee distinction.
+- Institution-specific fee validation.
+- Safe fallback for invalid NLU output.
+- Real Ollama failures remain explicit.
+
+Validation:
+- 41/41 simulated regression tests.
+- 9 previous local Ollama scenarios executed successfully,
+  with remaining normalization limitations.
+- 6/6 targeted generation scenarios.
+
+The GGUF model remains unchanged.
+The RAG and full backend dialogue integration remain to be validated.
