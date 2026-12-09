@@ -9,9 +9,11 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { construireReponse } from "@/components/chat/replies";
 import {
   AssistantError,
   INTENT_LABELS,
+  type Intent,
   type Language,
   type LLMHealth,
   type Profil,
@@ -23,7 +25,16 @@ import {
 
 type ChatMessage =
   | { id: number; role: "user"; text: string; language: Language }
-  | { id: number; role: "assistant"; understanding: Understanding; profil: Profil; historySent: number }
+  | {
+      id: number;
+      role: "assistant";
+      understanding: Understanding;
+      profil: Profil;
+      precedent: Profil | null;
+      dejaIntroduits: Intent[];
+      language: Language;
+      historySent: number;
+    }
   | { id: number; role: "error"; text: string };
 
 type NewMessage = ChatMessage extends infer M ? (M extends ChatMessage ? Omit<M, "id"> : never) : never;
@@ -78,27 +89,6 @@ function StatusBadge({ health }: { health: LLMHealth | null | undefined }) {
   );
 }
 
-// Réponses rédigées à partir de l'intention (règles fixes, pas de génération) :
-// l'assistant n'invente aucune information sur les formations avant le RAG.
-const INTENT_REPLIES: Record<Understanding["intent"], string> = {
-  orientation: "Je vous aide à trouver une formation adaptée.",
-  information: "Je note votre question.",
-  registration: "Je peux vous accompagner pour la préinscription.",
-  confirm: "C'est noté, merci pour votre confirmation.",
-  reschedule: "D'accord, je transmets votre demande de report de rendez-vous.",
-  cancel: "D'accord, je prends en compte votre demande d'annulation.",
-  unclear: "Je n'ai pas bien compris votre demande. Pouvez-vous la reformuler ?",
-};
-
-const INTENTS_PROFIL = new Set<Understanding["intent"]>(["orientation", "information", "registration"]);
-
-function questionSuivante(understanding: Understanding, profil: Profil): string | null {
-  if (!INTENTS_PROFIL.has(understanding.intent)) return null;
-  if (profil.budget_dt === null) return "Quel est votre budget annuel, en dinars ?";
-  if (profil.online === null) return "Préférez-vous une formation en ligne ou sur place ?";
-  return "Merci, j'ai les informations principales de votre profil.";
-}
-
 function Avatar({ label, className }: { label: string; className: string }) {
   return (
     <span
@@ -122,23 +112,40 @@ function Detail({ label, value }: { label: string; value: string }) {
 function AssistantBubble({
   understanding,
   profil,
+  precedent,
+  dejaIntroduits,
+  language,
   historySent,
 }: {
   understanding: Understanding;
   profil: Profil;
+  precedent: Profil | null;
+  dejaIntroduits: Intent[];
+  language: Language;
   historySent: number;
 }) {
-  const question = questionSuivante(understanding, profil);
+  const [premiere, ...suite] = construireReponse(
+    understanding.intent,
+    profil,
+    precedent,
+    language,
+    new Set(dejaIntroduits),
+  );
   return (
     <div className="flex max-w-[85%] items-end gap-2">
       <Avatar label="SC" className="bg-sky-700 text-white" />
       <div className="rounded-2xl rounded-bl-sm bg-muted px-4 py-3 text-sm">
-        <p>{INTENT_REPLIES[understanding.intent]}</p>
-        {question && <p className="mt-1 font-medium">{question}</p>}
+        <p>{premiere}</p>
+        {suite.map((ligne) => (
+          <p key={ligne} className="mt-1 font-medium">
+            {ligne}
+          </p>
+        ))}
+        {/* Profil cumulé de la conversation (SA-37), pas seulement le message actuel */}
         <div className="mt-3 flex flex-wrap gap-1.5">
           <Detail label="Intention" value={INTENT_LABELS[understanding.intent]} />
-          <Detail label="Budget" value={formatBudget(understanding.budget_dt)} />
-          <Detail label="En ligne" value={formatOnline(understanding.online)} />
+          <Detail label="Budget" value={formatBudget(profil.budget_dt)} />
+          <Detail label="En ligne" value={formatOnline(profil.online)} />
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
           {historySent > 0 ? `Contexte : ${historySent} message(s) précédent(s) envoyés au LLM` : "Premier message de la conversation"}
@@ -205,6 +212,8 @@ export function ChatWindow() {
   const [language, setLanguage] = useState<Language>("fr");
   const [loading, setLoading] = useState(false);
   const [profil, setProfil] = useState<Profil | null>(null);
+  const profilRef = useRef<Profil | null>(null); // profil avant le message en cours (réponses sans répétition)
+  const intentsRef = useRef<Set<Intent>>(new Set()); // demandes déjà introduites dans la conversation
   const [health, setHealth] = useState<LLMHealth | null | undefined>(undefined);
   const sessionId = useRef<string | null>(null);
   const nextId = useRef(0);
@@ -236,8 +245,13 @@ export function ChatWindow() {
         role: "assistant",
         understanding: reponse.understanding,
         profil: reponse.profil,
+        precedent: profilRef.current,
+        dejaIntroduits: [...intentsRef.current],
+        language: lang,
         historySent: reponse.history_sent,
       });
+      profilRef.current = reponse.profil;
+      intentsRef.current.add(reponse.understanding.intent);
       setProfil(reponse.profil);
     } catch (error) {
       const texte =
@@ -255,6 +269,8 @@ export function ChatWindow() {
   async function nouvelleConversation() {
     if (sessionId.current) await resetConversation(sessionId.current);
     sessionId.current = null;
+    profilRef.current = null;
+    intentsRef.current = new Set();
     setMessages([]);
     setProfil(null);
   }
@@ -322,6 +338,9 @@ export function ChatWindow() {
                       <AssistantBubble
                         understanding={message.understanding}
                         profil={message.profil}
+                        precedent={message.precedent}
+                        dejaIntroduits={message.dejaIntroduits}
+                        language={message.language}
                         historySent={message.historySent}
                       />
                     </div>
