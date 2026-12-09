@@ -13,6 +13,7 @@ Structure conforme au document d'architecture SA-4 (§8).
 | SA-21 | API des tarifs et des conditions d'admission, consultation par budget, comparaison de 2 à 4 formations | `app/api/v1/admissions.py` |
 | SA-36 | Connexion au service LLM d'Oumayma (Qwen3.5-9B, SA-34) : client HTTP, clé `X-API-Key`, gestion des erreurs 502/503, routes `/assistant` (Souhaila) | `app/services/llm/`, `app/api/v1/assistant.py` |
 | SA-37 | Dialogue multi-tours : l'historique de la session (mémoire SA-26) est envoyé au LLM (champ `history`), profil cumulé (budget, en ligne) — route `/assistant/chat/{session_id}` (Souhaila) | `app/services/llm/conversation.py`, `app/api/v1/assistant.py` |
+| SA-54 / SA-55 | Passages → LLM (contexte sourcé, limite 2 500 car.) et `POST /rag/answer` avec sources ; recherche simulée en attendant SA-53 (Souhaila) | `app/services/rag/`, `app/api/v1/rag.py` |
 | SA-26 | Mémoire temporaire des conversations : expiration après inactivité, fenêtre de contexte bornée pour le LLM, purge | `app/services/memory/`, `app/api/v1/conversations.py` |
 
 ## Démarrage
@@ -107,6 +108,26 @@ sans historique, la requête envoyée au service LLM est identique à SA-36.
 Le service LLM doit lire `history` pour en tenir compte (extension du service d'Oumayma) ; un service
 qui ne le connaît pas l'ignore sans erreur.
 Nouvelle conversation : `DELETE /api/v1/conversations/{session_id}`.
+
+## RAG : réponse avec sources (SA-54 / SA-55)
+
+`POST /api/v1/rag/answer` : `{"question", "language", "establishment_code"?, "formation_id"?}`
+
+1. **Recherche** (SA-53, Marwen) → passages au format 6.4 du document V1.
+   ⚠️ En attendant SA-53 : moteur **simulé** sur un **corpus de test fictif**
+   (`app/services/rag/data/corpus_test.json`, titres « [TEST] », `"retriever": "simulated"`).
+2. **SA-54** (`app/services/rag/context.py`) : passages pertinents seulement (seuil + moitié du meilleur score,
+   4 max, sans doublon), mis en forme avec leur provenance (`[Source n] — IIT — titre — p. 4-5`)
+   dans la limite de 2 500 caractères de `/generate`.
+3. **Génération** : `POST /generate` du service LLM (question + contexte + langue).
+4. **SA-55** (`app/services/rag/service.py`) : réponse au format 6.5 complété :
+   `status` (`ANSWERED` / `NO_RELIABLE_SOURCE`), `answer`, `sources` (document_id, chunk_id, title,
+   establishment_code, source_url, pages), `needs_human_review`.
+
+Sans passage pertinent, le LLM n'est pas appelé et la réponse invite à vérifier auprès de l'administration
+(fr / en / arabizi). Même chose si `/generate` répond `missing_context` ou `unsupported_topic`.
+Seuls les passages réellement transmis au LLM sont cités comme sources.
+Brancher SA-53 : remplacer `get_retriever()` dans `app/services/rag/retriever.py` par le moteur réel.
 
 ## Migrations
 

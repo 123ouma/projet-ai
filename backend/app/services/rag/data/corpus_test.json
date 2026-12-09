@@ -1,0 +1,17 @@
+{
+  "_avertissement": "CORPUS DE TEST FICTIF (SA-54/SA-55) en attendant la recherche réelle SA-53. Aucune de ces valeurs n'est une information officielle.",
+  "passages": [
+    {"chunk_id": "TEST-IIT-0001-CH-0001", "document_id": "TEST-IIT-0001", "establishment_code": "IIT", "formation_id": "TEST-LIC-INFO",
+     "title": "[TEST] Fiche tarifs Licence informatique", "source_url": "https://example.org/test/iit-licence-tarifs.pdf", "page_start": 1, "page_end": 1,
+     "content": "DOCUMENT DE TEST. Licence en informatique (IIT) : frais d'inscription 200 DT, frais de scolarité 5000 DT par an, soit un total annuel de 5200 DT. Paiement possible en 3 tranches."},
+    {"chunk_id": "TEST-IIT-0001-CH-0002", "document_id": "TEST-IIT-0001", "establishment_code": "IIT", "formation_id": "TEST-LIC-INFO",
+     "title": "[TEST] Fiche tarifs Licence informatique", "source_url": "https://example.org/test/iit-licence-tarifs.pdf", "page_start": 2, "page_end": 2,
+     "content": "DOCUMENT DE TEST. La Licence en informatique (IIT) dure 3 ans, soit 6 semestres, en français."},
+    {"chunk_id": "TEST-IIT-0002-CH-0001", "document_id": "TEST-IIT-0002", "establishment_code": "IIT", "formation_id": "TEST-LIC-INFO",
+     "title": "[TEST] Conditions d'admission Licence", "source_url": "https://example.org/test/iit-admission.pdf", "page_start": 1, "page_end": 1,
+     "content": "DOCUMENT DE TEST. Conditions d'admission en Licence informatique : baccalauréat requis, étude du dossier puis entretien. Pièces à fournir : copie de la CIN, relevé de notes du bac, photo d'identité."},
+    {"chunk_id": "TEST-ISB-0001-CH-0001", "document_id": "TEST-ISB-0001", "establishment_code": "ISB", "formation_id": "TEST-MASTER-MGT",
+     "title": "[TEST] Master management — frais", "source_url": "https://example.org/test/isb-master.pdf", "page_start": 3, "page_end": 3,
+     "content": "DOCUMENT DE TEST. Master en management (ISB) : durée 2 ans, total annuel 6800 DT. Un test d'anglais est requis pour l'admission."}
+  ]
+}
