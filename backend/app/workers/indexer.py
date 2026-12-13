@@ -29,6 +29,23 @@ def _index(charger: bool = True) -> VectorIndex:
     return VectorIndex(creer_store(charger), get_embedder(), get_stockage(), s.chunk_size, s.chunk_overlap)
 
 
+def _index_avec_attente(intervalle: float, boucle_infinie: bool) -> VectorIndex:
+    """En mode continu, attend que le service d'embedding réponde (ex. Ollama pas encore lancé)
+    au lieu de s'arrêter. Un index incompatible (autre modèle) reste une erreur immédiate."""
+    from app.services.vector import EmbeddingError
+
+    attente = max(intervalle, 5.0)
+    while True:
+        try:
+            return _index()
+        except EmbeddingError as exc:
+            if not boucle_infinie:
+                raise
+            logger.warning("Service d'embedding indisponible (%s) : nouvel essai dans %.0f s", exc, attente)
+            time.sleep(attente)
+            attente = min(attente * 2, 300)
+
+
 def un_passage(index: VectorIndex) -> indexing.Bilan:
     with SessionLocal() as db:
         return indexing.traiter(db, index, max_jobs=get_settings().indexer_lot)
@@ -76,7 +93,8 @@ def main(argv: list[str] | None = None) -> int:
             n = index.reconstruire(db)
         print(f"Index FAISS reconstruit : {n} vecteur(s) ({index.embedder.name}).")
         return 0
-    index = _index()
+    index = _index_avec_attente(args.intervalle or get_settings().indexer_poll_seconds, boucle_infinie=not (
+        args.once or args.reindexer_tout or args.verifier))
     if args.reindexer_tout:
         with SessionLocal() as db:
             n = indexing.reindexer_tout(db)

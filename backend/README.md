@@ -15,6 +15,12 @@ Structure conforme au document d'architecture SA-4 (§8).
 | SA-37 | Dialogue multi-tours : l'historique de la session (mémoire SA-26) est envoyé au LLM (champ `history`), profil cumulé (budget, en ligne) — route `/assistant/chat/{session_id}` (Souhaila) | `app/services/llm/conversation.py`, `app/api/v1/assistant.py` |
 | SA-54 / SA-55 | Passages → LLM (contexte sourcé, limite 2 500 car.) et `POST /rag/answer` avec sources ; recherche simulée en attendant SA-53 (Souhaila) | `app/services/rag/`, `app/api/v1/rag.py` |
 | SA-26 | Mémoire temporaire des conversations : expiration après inactivité, fenêtre de contexte bornée pour le LLM, purge | `app/services/memory/`, `app/api/v1/conversations.py` |
+| SA-41 | API de gestion des documents officiels : ajout (PDF/TXT/MD), consultation, modification, nouvelle version, publication, retrait, suppression | `app/api/v1/documents.py`, `app/services/documents/`, `004_documents.sql` |
+| SA-46 | Base de données vectorielle **FAISS** : passages + embeddings dans PostgreSQL, index FAISS sur disque, documents de test | `app/services/vector/`, `005_document_chunks.sql`, `app/scripts/documents_test.py` |
+| SA-48 | Détection des changements des documents : trigger PostgreSQL → table `document_changes` | `006_document_changes.sql`, `GET /documents/{id}/historique` |
+| SA-49 | Worker d'indexation : extraction → découpage → embeddings → FAISS, statut de chaque traitement | `app/services/indexing.py`, `app/workers/indexer.py`, `007_indexation_jobs.sql` |
+| SA-50 | Modifications, suppressions et erreurs : remplacement / suppression des passages, relances automatiques et manuelles sans doublon | `app/services/indexing.py`, `app/api/v1/indexation.py` |
+| SA-53 | Recherche sémantique dans FAISS (contrat 6.4), branchée au RAG de SA-54/55 | `app/services/rag/vector_retriever.py`, `POST /rag/search` |
 
 ## Démarrage
 
@@ -24,7 +30,9 @@ cd backend
 cp .env.example .env          # puis changer POSTGRES_PASSWORD et ADMIN_API_TOKEN
 docker compose up --build
 docker compose exec backend python -m app.db.migrate --seed   # données de démo (facultatif)
+docker compose exec worker python -m app.scripts.documents_test  # documents de test indexés (facultatif)
 ```
+Trois services : `db` (PostgreSQL), `backend` (API) et `worker` (indexation FAISS, SA-49).
 Documentation interactive : http://localhost:8000/docs
 
 ### Sans Docker
@@ -68,6 +76,15 @@ Consultation publique ; les routes d'écriture exigent l'en-tête `X-Admin-Token
 | POST | `/assistant/understand` (intent, budget_dt, online) | SA-36 |
 | GET | `/assistant/health` (service LLM joignable ? mode mock ?) | SA-36 |
 | POST | `/assistant/chat/{session_id}` (avec historique + profil cumulé) | SA-37 |
+| GET / POST | `/documents` (liste filtrée ; ajout multipart avec `fichier`) | SA-41 |
+| GET / PATCH / DELETE | `/documents/{id}` (suppression : brouillon ou retiré seulement) | SA-41 |
+| POST | `/documents/{id}/versions` (nouveau fichier), `/documents/{id}/publier`, `/documents/{id}/retirer` | SA-41 |
+| GET | `/documents/{id}/fichier?version=` (public si publié + public, sinon responsable) | SA-41 |
+| GET | `/documents/{id}/historique` (journal des changements) | SA-48 |
+| GET | `/indexation/etat`, `/indexation/jobs?statut=&document_id=`, `/documents/{id}/indexation` | SA-49 |
+| POST | `/indexation/jobs/{id}/relancer`, `/indexation/relancer-echecs`, `/documents/{id}/reindexer` | SA-50 |
+| POST | `/rag/search` (passages, contrat 6.4) | SA-53 |
+| POST | `/rag/answer` (réponse avec sources) | SA-55 |
 
 ## Service LLM (SA-36)
 
@@ -113,9 +130,9 @@ Nouvelle conversation : `DELETE /api/v1/conversations/{session_id}`.
 
 `POST /api/v1/rag/answer` : `{"question", "language", "establishment_code"?, "formation_id"?}`
 
-1. **Recherche** (SA-53, Marwen) → passages au format 6.4 du document V1.
-   ⚠️ En attendant SA-53 : moteur **simulé** sur un **corpus de test fictif**
-   (`app/services/rag/data/corpus_test.json`, titres « [TEST] », `"retriever": "simulated"`).
+1. **Recherche** (SA-53, Marwen) → passages au format 6.4 du document V1, depuis la base
+   vectorielle FAISS (`"retriever": "faiss"`). Le moteur **simulé** sur corpus fictif reste
+   disponible avec `RAG_RETRIEVER=simulated` (`app/services/rag/data/corpus_test.json`).
 2. **SA-54** (`app/services/rag/context.py`) : passages pertinents seulement (seuil + moitié du meilleur score,
    4 max, sans doublon), mis en forme avec leur provenance (`[Source n] — IIT — titre — p. 4-5`)
    dans la limite de 2 500 caractères de `/generate`.
@@ -127,13 +144,43 @@ Nouvelle conversation : `DELETE /api/v1/conversations/{session_id}`.
 Sans passage pertinent, le LLM n'est pas appelé et la réponse invite à vérifier auprès de l'administration
 (fr / en / arabizi). Même chose si `/generate` répond `missing_context` ou `unsupported_topic`.
 Seuls les passages réellement transmis au LLM sont cités comme sources.
-Brancher SA-53 : remplacer `get_retriever()` dans `app/services/rag/retriever.py` par le moteur réel.
+
+## Documents officiels et base vectorielle FAISS (SA-41 → SA-53)
+
+```
+responsable ──API SA-41──> documents + document_versions (PostgreSQL) + fichiers (DOCUMENTS_DIR)
+                               │ trigger SA-48
+                               ▼
+                        document_changes ──worker SA-49/50──> extraction → passages → embeddings
+                                                                  │
+                         document_chunks (texte, pages, embedding) + index FAISS (VECTOR_INDEX_DIR)
+                                                                  │
+candidat ── /rag/answer ── SA-53 FaissRetriever ──────────────────┘ ── SA-54/55 ── réponse sourcée
+```
+
+- **Qui voit quoi** : seule la **version courante** des documents **publiés** et **publics** est cherchable.
+  Brouillons, documents internes, retirés ou supprimés ne sortent jamais (filtre appliqué pendant la
+  recherche FAISS) — vérifié par `python -m app.scripts.documents_test`.
+- **FAISS** : `IndexIDMap2(IndexFlatIP)` sur vecteurs normalisés (similarité cosinus, recherche exacte).
+  L'id d'un vecteur = l'id du passage dans `document_chunks`. PostgreSQL reste la référence :
+  `python -m app.workers.indexer --rebuild` reconstruit l'index, `--verifier` contrôle la cohérence.
+- **Embeddings** (`EMBEDDING_PROVIDER`) :
+  - `ollama` (recommandé) : `ollama pull bge-m3` puis `EMBEDDING_MODEL=bge-m3` — multilingue fr/en/ar ;
+  - `sentence_transformers` : `pip install sentence-transformers`, ex. `paraphrase-multilingual-MiniLM-L12-v2` ;
+  - `hashing` : sans modèle, pour les tests uniquement (pas de vraie recherche sémantique).
+  Changer de modèle → `python -m app.workers.indexer --reindexer-tout` (l'index refuse un modèle différent).
+- **Worker** (`python -m app.workers.indexer`) : lit les changements, regroupe par document
+  (un seul traitement en attente), indexe ou retire, statut `en_attente → en_cours → termine | echoue`.
+  Erreur passagère (Ollama arrêté…) : nouvel essai automatique (3 max, délai doublé) ; sinon relance
+  manuelle `POST /indexation/jobs/{id}/relancer`. Un traitement interrompu est repris au bout de 30 min.
+- **Formats** : PDF (texte, pas d'OCR pour les scans), TXT, MD — 20 Mo max. Passages ~800 caractères,
+  chevauchement 120, sans déborder d'une page (la page citée est exacte).
 
 ## Migrations
 
 Fichiers `database/migrations/NNN_nom.sql`, appliqués dans l'ordre et une seule fois
 (table `schema_migrations`). Pour modifier le schéma : **ajouter** un nouveau fichier
-(`004_...sql`), ne jamais modifier une migration déjà appliquée.
+(`008_...sql`), ne jamais modifier une migration déjà appliquée.
 
 ```bash
 python -m app.db.migrate --status
@@ -151,3 +198,10 @@ python -m app.db.migrate --status
 - **Souhaila (SA-36 / SA-37)** : utiliser `memory.context_for_llm(session_id)` pour l'historique
   envoyé au LLM (voir `services/memory/__init__.py`).
 - **Worker** : lancer `python -m app.workers.purge_memory` périodiquement.
+- **Choix d'embedding (SA-46)** : à valider en équipe (bge-m3 via Ollama proposé) ; calibrer
+  `SCORE_MINIMUM` de `rag/context.py` (SA-54) avec ce modèle : les scores cosinus diffèrent de ceux
+  du moteur simulé.
+- **Fares (SA-28)** : les routes `/documents` et `/indexation` utilisent aussi `require_responsable`
+  (jeton provisoire) : elles passeront au rôle « responsable NAU » avec le reste.
+- **Souhaila (SA-54 / SA-55)** : `get_retriever()` renvoie maintenant `FaissRetriever` ; le contrat 6.4
+  est inchangé (`chunk_id`, `document_id` = code du document, `title`, `source_url`, pages, score).

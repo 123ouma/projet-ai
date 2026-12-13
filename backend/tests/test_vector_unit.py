@@ -124,3 +124,35 @@ def test_faiss_index_absent_et_vide(tmp_path):
     assert store.taille == 0 and store.rechercher(vecteurs(1)[0], 3) == []
     with pytest.raises(ValueError):
         store.ajouter([1], vecteurs(1, dim=4))
+
+
+# ---------- Client Ollama (faux serveur) ----------
+def test_ollama_embed_format_et_erreurs():
+    import httpx
+
+    from app.services.vector.embeddings import EmbeddingError, OllamaEmbedder
+
+    recues = []
+
+    def serveur(requete: httpx.Request) -> httpx.Response:
+        import json
+
+        corps = json.loads(requete.content)
+        recues.append((requete.url.path, corps))
+        if corps["model"] == "absent":
+            return httpx.Response(404, json={"error": "model not found"})
+        return httpx.Response(200, json={"model": corps["model"], "embeddings": [[3.0, 4.0, 0.0]] * len(corps["input"])})
+
+    e = OllamaEmbedder("http://ollama:11434/", "bge-m3", batch=2, query_prefix="q: ")
+    e._client = httpx.Client(transport=httpx.MockTransport(serveur))
+    v = e.embed_passages(["a", "b", "c"])
+    assert v.shape == (3, 3) and np.allclose(v[0], [0.6, 0.8, 0.0])
+    assert e.dim == 3 and e.name == "ollama:bge-m3"
+    assert [r[0] for r in recues] == ["/api/embed", "/api/embed"]  # 2 lots (batch=2)
+    e.embed_query("frais")
+    assert recues[-1][1] == {"model": "bge-m3", "input": ["q: frais"]}
+
+    absent = OllamaEmbedder("http://ollama:11434", "absent")
+    absent._client = httpx.Client(transport=httpx.MockTransport(serveur))
+    with pytest.raises(EmbeddingError, match="404"):
+        absent.embed_query("x")
