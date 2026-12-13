@@ -1,0 +1,38 @@
+{
+  "status": "pilot_ai_assisted_review",
+  "human_approval": "20 summaries examined with user, including one qualification; not full exact-pair review",
+  "train_review": "AI-assisted; remaining preferences not human certified",
+  "heldout": "Original validation/test bytes unchanged; synthetic references remain provisional; no held-out model output used",
+  "counts": {
+    "train": 210,
+    "validation": 30,
+    "test": 60
+  },
+  "train_languages": {
+    "fr": 70,
+    "en": 70,
+    "arabizi": 70
+  },
+  "negative_origin": {
+    "synthetic": 99,
+    "observed_ollama": 111
+  },
+  "source_train_sha256": "dd6ebf75eac74a63ef5974ddfea00f38d04093a3726057ad63c231dbee5e8bbb",
+  "source_model_digest": "634534f7bb03c0524e65a0c3ed53b9ebacc17cd890f698d9d21f7fe72fb312b2",
+  "sha256": {
+    "test.jsonl": "92f44cc3ed742e223dd3410bec485bd7316247b16e47fe3ba266f9cb94b42289",
+    "validation.jsonl": "b77f516feb6182a92608287395cc2add935887032ee96c98583384bbb9940c16",
+    "review_audit.jsonl": "1f5f2ed5d28d39d3319ec75ee01005d72ca1c46ba7b16ba11e117830c43f7c0c",
+    "train.jsonl": "b0cdc5b52f3f43d3e0fc2ce8a6d41e3ea67f78f8213d829a7688ce98e5d8ccd8"
+  },
+  "corrections": [
+    "G025-fr-generate",
+    "G045-fr-generate",
+    "G057-fr-generate",
+    "G020-en-generate",
+    "N019-arabizi-understand",
+    "G014-fr-generate",
+    "G014-en-generate"
+  ],
+  "bac_policy": "User states bac obligatory for degree programs; preserve fictitious explicitly non-degree workshop counterexamples; no official policy assertion."
+}

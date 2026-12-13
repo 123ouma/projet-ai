@@ -1,0 +1,14 @@
+{
+  "model": "smartcampus-dpo-chat",
+  "digest": "3e13222cc04043b5a08a1111a3982e26b9070226b125d113c0737a9d5a52a9a7",
+  "split": "validation",
+  "data_sha256": "94f5b25b6fb4c394574336f096165810fa516c41b89c11d41ca12072248d11c9",
+  "temperature": 0,
+  "num_gpu": 0,
+  "num_ctx": 2048,
+  "keep_alive": "2m",
+  "seed": 42,
+  "protocol": "raw ChatML; HTTP wall latency; one warm-up; same options for all compared models; not RC7 API latency",
+  "mine": false,
+  "limit": null
+}

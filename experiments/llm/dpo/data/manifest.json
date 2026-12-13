@@ -1,0 +1,33 @@
+{
+  "source_commit": "5180381",
+  "seed_count": 34,
+  "main_count": 300,
+  "experimental_arabizi_count": 60,
+  "language_counts": {
+    "fr": 100,
+    "en": 100,
+    "arabizi": 100
+  },
+  "split_counts": {
+    "train": 210,
+    "validation": 30,
+    "test": 60
+  },
+  "task_counts": {
+    "understand": 120,
+    "generate": 120,
+    "academic_classify": 20,
+    "academic_admission": 15,
+    "academic_duree": 13,
+    "academic_tarif": 12
+  },
+  "provenance": "synthetic draft; seed original preserved; all fictional test contexts; human review pending",
+  "sha256": {
+    "seed_original.jsonl": "71a767b4bf71bea37231fd7ac5af51d9edf08a83668f554738dd5b9081d6dd8b",
+    "test.jsonl": "92f44cc3ed742e223dd3410bec485bd7316247b16e47fe3ba266f9cb94b42289",
+    "preferences_all.jsonl": "8938f3d079266555ca8b95b817d14286062bff623b82b57586506ef07787f65f",
+    "validation.jsonl": "b77f516feb6182a92608287395cc2add935887032ee96c98583384bbb9940c16",
+    "arabizi_free_experimental.jsonl": "5068fc201581f6578afdd025b62c89323e2a2a7409473de7c42d98da41d0bff7",
+    "train.jsonl": "dd6ebf75eac74a63ef5974ddfea00f38d04093a3726057ad63c231dbee5e8bbb"
+  }
+}

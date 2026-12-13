@@ -1,0 +1,18 @@
+{
+  "status": "PASS",
+  "errors": [],
+  "main": 300,
+  "experimental": 60,
+  "groups": 100,
+  "by_split": {
+    "train": 210,
+    "validation": 30,
+    "test": 60
+  },
+  "by_language": {
+    "fr": 100,
+    "en": 100,
+    "arabizi": 100
+  },
+  "scope": "structure only; human review and model execution not performed"
+}
