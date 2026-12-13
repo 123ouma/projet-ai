@@ -24,11 +24,43 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-smartcampus}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-smartcampus}
+      DOCUMENTS_DIR: /data/documents
+      VECTOR_INDEX_DIR: /data/faiss
+      EMBEDDING_API_URL: ${EMBEDDING_API_URL_DOCKER:-http://host.docker.internal:11434}
     ports:
       - "8000:8000"
+    volumes:
+      - documents:/data/documents   # fichiers déposés (SA-41)
+      - faiss:/data/faiss           # index FAISS (SA-46), lu par l'API
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Ollama / service LLM lancés sur la machine
     depends_on:
       db:
         condition: service_healthy
 
+  # SA-49 : worker d'indexation (même image, autre commande). Seul écrivain de l'index FAISS.
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["python", "-m", "app.workers.indexer"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-smartcampus}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-smartcampus}
+      DOCUMENTS_DIR: /data/documents
+      VECTOR_INDEX_DIR: /data/faiss
+      EMBEDDING_API_URL: ${EMBEDDING_API_URL_DOCKER:-http://host.docker.internal:11434}
+    volumes:
+      - documents:/data/documents
+      - faiss:/data/faiss
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      backend:
+        condition: service_started   # l'API applique les migrations au démarrage
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  documents:
+  faiss:

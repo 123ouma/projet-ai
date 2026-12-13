@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     chunk_size: int = 800  # taille cible d'un passage (caractères)
     chunk_overlap: int = 120  # chevauchement entre deux passages consécutifs
 
+    # Worker d'indexation (SA-49 / SA-50)
+    indexer_poll_seconds: float = 5.0  # attente entre deux passages quand il n'y a rien à faire
+    indexer_lot: int = 20  # traitements max par passage
+
     # Mémoire temporaire des conversations (SA-26)
     memory_backend: str = "postgres"  # "postgres" ou "memory"
     memory_ttl_minutes: int = 60  # expiration après inactivité

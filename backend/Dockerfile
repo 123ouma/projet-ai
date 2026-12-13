@@ -11,7 +11,9 @@ COPY app ./app
 COPY database /database
 ENV MIGRATIONS_DIR=/database/migrations SEEDS_DIR=/database/seeds
 
-RUN useradd --create-home appuser
+RUN useradd --create-home appuser \
+    && mkdir -p /data/documents /data/faiss && chown -R appuser /data
+ENV DOCUMENTS_DIR=/data/documents VECTOR_INDEX_DIR=/data/faiss
 USER appuser
 
 EXPOSE 8000
