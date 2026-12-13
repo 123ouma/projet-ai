@@ -1,0 +1,44 @@
+{
+  "status": "ai_assisted_revision_pending_human_review",
+  "counts": {
+    "train": 228,
+    "validation": 30,
+    "test": 60
+  },
+  "train_languages": {
+    "fr": 76,
+    "en": 76,
+    "arabizi": 76
+  },
+  "train_tasks": {
+    "understand": 102,
+    "generate": 84,
+    "academic_classify": 14,
+    "academic_admission": 10,
+    "academic_duree": 10,
+    "academic_tarif": 8
+  },
+  "negative_origin": {
+    "synthetic": 130,
+    "observed_ollama": 98
+  },
+  "train_intents": {
+    "confirm": 9,
+    "cancel": 12,
+    "unclear": 9,
+    "information": 24,
+    "orientation": 24,
+    "registration": 9,
+    "reschedule": 15
+  },
+  "modified_pairs": 23,
+  "new_pairs": 18,
+  "sha256": {
+    "train.jsonl": "ab1b14672e2ae38db34d4dfb75ba71c6fa1a4bbd4562aaa868607b9e8e7439dc",
+    "validation.jsonl": "b77f516feb6182a92608287395cc2add935887032ee96c98583384bbb9940c16",
+    "test.jsonl": "92f44cc3ed742e223dd3410bec485bd7316247b16e47fe3ba266f9cb94b42289",
+    "revision_audit.jsonl": "cccc14d7fe259c9929e33faeb4f9feb8ff2b52951e2462da6d727c3e83583abd"
+  },
+  "original_train_sha256": "b0cdc5b52f3f43d3e0fc2ce8a6d41e3ea67f78f8213d829a7688ce98e5d8ccd8",
+  "heldout": "Original V1 validation/test unchanged, already used in prior experiments; not fresh independent test."
+}

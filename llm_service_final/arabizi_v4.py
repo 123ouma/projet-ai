@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-MODEL = os.getenv('SMARTCAMPUS_OLLAMA_MODEL', 'smartcampus-qlora-chat')
+MODEL = os.getenv('SMARTCAMPUS_OLLAMA_MODEL', 'smartcampus-dpo-corrected-chat')
 URL = 'http://127.0.0.1:11434/api/generate'
 FIELDS = ('bac_required', 'cin_copy_required', 'duration_years', 'fee_dt')
 INTENTS = ('admission', 'duree', 'tarif', 'other')
