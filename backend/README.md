@@ -11,6 +11,9 @@ Structure conforme au document d'architecture SA-4 (§8).
 | SA-16 | PostgreSQL : connexion SQLAlchemy, exécuteur de migrations SQL, docker-compose avec healthcheck | `app/core/database.py`, `app/db/migrate.py`, `database/migrations/001_init.sql`, `docker-compose.yml` |
 | SA-20 | API des formations et des programmes (liste filtrée et paginée, détail, création, modification, archivage, programme par année/semestre) | `app/api/v1/formations.py` |
 | SA-21 | API des tarifs et des conditions d'admission, consultation par budget, comparaison de 2 à 4 formations | `app/api/v1/admissions.py` |
+| SA-36 | Connexion au service LLM d'Oumayma (Qwen3.5-9B, SA-34) : client HTTP, clé `X-API-Key`, gestion des erreurs 502/503, routes `/assistant` (Souhaila) | `app/services/llm/`, `app/api/v1/assistant.py` |
+| SA-37 | Dialogue multi-tours : l'historique de la session (mémoire SA-26) est envoyé au LLM (champ `history`), profil cumulé (budget, en ligne) — route `/assistant/chat/{session_id}` (Souhaila) | `app/services/llm/conversation.py`, `app/api/v1/assistant.py` |
+| SA-54 / SA-55 | Passages → LLM (contexte sourcé, limite 2 500 car.) et `POST /rag/answer` avec sources ; recherche simulée en attendant SA-53 (Souhaila) | `app/services/rag/`, `app/api/v1/rag.py` |
 | SA-26 | Mémoire temporaire des conversations : expiration après inactivité, fenêtre de contexte bornée pour le LLM, purge | `app/services/memory/`, `app/api/v1/conversations.py` |
 
 ## Démarrage
@@ -62,6 +65,69 @@ Consultation publique ; les routes d'écriture exigent l'en-tête `X-Admin-Token
 | GET | `/conversations/{session_id}/messages` (historique) | SA-26 |
 | GET | `/conversations/{session_id}/context` (fenêtre pour le LLM) | SA-26 |
 | DELETE | `/conversations/{session_id}` | SA-26 |
+| POST | `/assistant/understand` (intent, budget_dt, online) | SA-36 |
+| GET | `/assistant/health` (service LLM joignable ? mode mock ?) | SA-36 |
+| POST | `/assistant/chat/{session_id}` (avec historique + profil cumulé) | SA-37 |
+
+## Service LLM (SA-36)
+
+Le backend appelle le service LLM **local** d'Oumayma (`llm_service_final/`, RC3 : Qwen2.5-1.5B
+fine-tuné QLoRA, quantifié GGUF, servi par Ollama + FastAPI sur le port 8001) :
+
+| Service LLM | Utilisé par |
+|---|---|
+| `GET /health` | `GET /api/v1/assistant/health` (`running` = prêt, `model_missing` = modèle absent) |
+| `POST /understand` | `POST /api/v1/assistant/understand` et `/assistant/chat/{session_id}` |
+| `POST /generate` | client prêt (`llm.generate(question, context, language)`) pour le RAG (SA-54) |
+
+Variables dans `.env` :
+```
+LLM_API_URL=http://127.0.0.1:8001
+LLM_API_KEY=                 # optionnelle : le service local n'exige pas de clé
+LLM_TIMEOUT_SECONDS=120
+```
+
+Lancer le service LLM : voir `llm_service_final/README.md` (installer le modèle dans Ollama,
+puis `python -m uvicorn api:app --host 127.0.0.1 --port 8001`).
+
+Langues : `fr`, `en`, `arabizi` (fournies par le frontend). Message : 600 caractères max.
+Erreurs : `503` si le service est injoignable ou pas prêt, `502` si la réponse est invalide ou si
+l'inférence échoue. Le service ne gère pas la mémoire : l'historique est géré par le backend (SA-37).
+
+## Historique des conversations (SA-37)
+
+`POST /api/v1/assistant/chat/{session_id}` (session_id = UUID de la session visiteur) :
+1. récupère les messages précédents avec `memory.context_for_llm(session_id)` (SA-26, 20 messages / 8000 caractères max) ;
+2. les envoie au LLM dans le champ optionnel `history` : `[{"role": "user"|"assistant", "content": "..."}]` ;
+3. enregistre le message de l'étudiant et la réponse du LLM (JSON intent/budget_dt/online) dans la mémoire ;
+4. renvoie la compréhension du message + un **profil cumulé** : un budget donné au 1er message est conservé
+   si le message suivant ne le répète pas.
+
+Si le LLM échoue (502/503), rien n'est enregistré. `/assistant/understand` (SA-36, sans historique) reste inchangé :
+sans historique, la requête envoyée au service LLM est identique à SA-36.
+Le service LLM doit lire `history` pour en tenir compte (extension du service d'Oumayma) ; un service
+qui ne le connaît pas l'ignore sans erreur.
+Nouvelle conversation : `DELETE /api/v1/conversations/{session_id}`.
+
+## RAG : réponse avec sources (SA-54 / SA-55)
+
+`POST /api/v1/rag/answer` : `{"question", "language", "establishment_code"?, "formation_id"?}`
+
+1. **Recherche** (SA-53, Marwen) → passages au format 6.4 du document V1.
+   ⚠️ En attendant SA-53 : moteur **simulé** sur un **corpus de test fictif**
+   (`app/services/rag/data/corpus_test.json`, titres « [TEST] », `"retriever": "simulated"`).
+2. **SA-54** (`app/services/rag/context.py`) : passages pertinents seulement (seuil + moitié du meilleur score,
+   4 max, sans doublon), mis en forme avec leur provenance (`[Source n] — IIT — titre — p. 4-5`)
+   dans la limite de 2 500 caractères de `/generate`.
+3. **Génération** : `POST /generate` du service LLM (question + contexte + langue).
+4. **SA-55** (`app/services/rag/service.py`) : réponse au format 6.5 complété :
+   `status` (`ANSWERED` / `NO_RELIABLE_SOURCE`), `answer`, `sources` (document_id, chunk_id, title,
+   establishment_code, source_url, pages), `needs_human_review`.
+
+Sans passage pertinent, le LLM n'est pas appelé et la réponse invite à vérifier auprès de l'administration
+(fr / en / arabizi). Même chose si `/generate` répond `missing_context` ou `unsupported_topic`.
+Seuls les passages réellement transmis au LLM sont cités comme sources.
+Brancher SA-53 : remplacer `get_retriever()` dans `app/services/rag/retriever.py` par le moteur réel.
 
 ## Migrations
 
