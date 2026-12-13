@@ -84,7 +84,8 @@ def test_cycle_de_vie_formation():
     r = client.get(f"{API}/tarifs", params={"budget_max": "4300.5"})
     assert fid in [t["formation_id"] for t in r.json()["items"]]
 
-    autre = client.get(f"{API}/formations").json()["items"][0]["id"]
+    # Une AUTRE formation que celle créée par ce test (la première de la liste peut être fid)
+    autre = next(f["id"] for f in client.get(f"{API}/formations", params={"limit": 100}).json()["items"] if f["id"] != fid)
     r = client.get(f"{API}/formations/compare", params={"ids": f"{fid},{autre}"})
     assert r.status_code == 200, r.text
     assert [f["formation"]["id"] for f in r.json()["formations"]] == [fid, autre]
