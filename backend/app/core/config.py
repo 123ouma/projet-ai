@@ -36,6 +36,19 @@ class Settings(BaseSettings):
     documents_dir: Path = _ROOT / "storage" / "documents"
     documents_max_mb: int = 20
 
+    # Base vectorielle FAISS (SA-46) : index sur disque, passages et embeddings dans PostgreSQL
+    vector_index_dir: Path = _ROOT / "storage" / "faiss"
+    # hashing (tests, sans modèle) | ollama (recommandé : bge-m3) | sentence_transformers
+    embedding_provider: str = "hashing"
+    embedding_model: str = "bge-m3"
+    embedding_dim: int = 512  # utilisé seulement par « hashing »
+    embedding_api_url: str = "http://127.0.0.1:11434"  # Ollama
+    embedding_timeout_seconds: float = 60.0
+    embedding_query_prefix: str = ""  # ex. « query: » pour les modèles e5
+    embedding_passage_prefix: str = ""  # ex. « passage: » pour les modèles e5
+    chunk_size: int = 800  # taille cible d'un passage (caractères)
+    chunk_overlap: int = 120  # chevauchement entre deux passages consécutifs
+
     # Mémoire temporaire des conversations (SA-26)
     memory_backend: str = "postgres"  # "postgres" ou "memory"
     memory_ttl_minutes: int = 60  # expiration après inactivité
