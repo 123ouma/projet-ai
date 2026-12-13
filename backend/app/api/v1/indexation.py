@@ -3,6 +3,9 @@
 GET /indexation/etat                 vue d'ensemble (traitements par statut, vecteurs FAISS...)
 GET /indexation/jobs                 liste des traitements (filtres statut, document)
 GET /documents/{id}/indexation       état de l'indexation d'un document
+POST /indexation/jobs/{id}/relancer  relance d'un traitement échoué (SA-50)
+POST /indexation/relancer-echecs     relance de tous les documents en échec (SA-50)
+POST /documents/{id}/reindexer       réindexation forcée d'un document (SA-50)
 """
 from typing import Literal
 
@@ -69,3 +72,31 @@ def etat_document(document_id: int, db: Session = Depends(get_db)):
     if db.get(Document, document_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Document {document_id} introuvable.")
     return indexing.etat_document(db, document_id)
+
+
+# ---------- SA-50 : relances ----------
+@router.post("/indexation/jobs/{job_id}/relancer", response_model=JobOut)
+def relancer(job_id: int, db: Session = Depends(get_db)):
+    try:
+        return indexing.relancer_job(db, job_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except indexing.RelanceImpossible as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+
+
+@router.post("/indexation/relancer-echecs", response_model=list[int])
+def relancer_tous_les_echecs(db: Session = Depends(get_db)):
+    """Renvoie les numéros des traitements relancés."""
+    return indexing.relancer_echecs(db)
+
+
+@router.post("/documents/{document_id}/reindexer", response_model=JobOut, status_code=status.HTTP_202_ACCEPTED)
+def reindexer(document_id: int, db: Session = Depends(get_db)):
+    """Force une nouvelle indexation (ex. après un changement de paramètres de découpage)."""
+    document = db.get(Document, document_id)
+    if document is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Document {document_id} introuvable.")
+    job_id = indexing.mettre_en_file(db, document.id, document.code, force=True)
+    db.commit()
+    return db.get(IndexationJob, job_id)

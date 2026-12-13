@@ -4,6 +4,7 @@
     python -m app.workers.indexer --once            # un seul passage, puis s'arrête (cron, tests)
     python -m app.workers.indexer --rebuild         # reconstruit l'index FAISS depuis PostgreSQL
     python -m app.workers.indexer --reindexer-tout  # réindexe tous les documents (changement de modèle...)
+    python -m app.workers.indexer --verifier        # compare PostgreSQL et FAISS (SA-50)
 
 En Docker : service « worker » de docker-compose.yml (même image que l'API).
 """
@@ -47,7 +48,8 @@ def boucle(index: VectorIndex, intervalle: float) -> None:
         try:
             bilan = un_passage(index)
             if bilan.changements or bilan.traitements:
-                logger.info("%s changement(s), %s terminé(s), %s échoué(s)", bilan.changements, bilan.termines, bilan.echoues)
+                logger.info("%s changement(s), %s terminé(s), %s échoué(s), %s reporté(s)",
+                            bilan.changements, bilan.termines, bilan.echoues, bilan.reportes)
                 continue  # il reste peut-être du travail : on enchaîne sans attendre
         except Exception:  # noqa: BLE001 - base indisponible, etc. : on réessaie au prochain tour
             logger.exception("Erreur du worker, nouvel essai dans %s s", intervalle)
@@ -64,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     groupe.add_argument("--once", action="store_true", help="un seul passage puis sortie")
     groupe.add_argument("--rebuild", action="store_true", help="reconstruire l'index FAISS depuis PostgreSQL")
     groupe.add_argument("--reindexer-tout", action="store_true", help="réindexer tous les documents")
+    groupe.add_argument("--verifier", action="store_true", help="vérifier la cohérence PostgreSQL / FAISS")
     parser.add_argument("--intervalle", type=float, default=None, help="secondes entre deux passages")
     args = parser.parse_args(argv)
 
@@ -79,6 +82,14 @@ def main(argv: list[str] | None = None) -> int:
             n = indexing.reindexer_tout(db)
         print(f"{n} document(s) mis en file ; le worker les traitera.")
         return 0
+    if args.verifier:
+        with SessionLocal() as db:
+            rapport = indexing.verifier_coherence(db, index)
+        for cle, valeur in rapport.items():
+            print(f"{cle:<22} {valeur}")
+        if not rapport["coherent"]:
+            print("Incohérence : lancer « python -m app.workers.indexer --rebuild ».")
+        return 0 if rapport["coherent"] else 1
     if args.once:
         bilan = un_passage(index)
         print(f"{bilan.changements} changement(s) lu(s), {bilan.termines} traitement(s) terminé(s), {bilan.echoues} échoué(s).")

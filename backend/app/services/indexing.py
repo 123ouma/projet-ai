@@ -1,4 +1,4 @@
-"""SA-49 : traitement automatique et indexation des documents en arrière-plan.
+"""SA-49 / SA-50 : traitement automatique et indexation des documents en arrière-plan.
 
 Étapes (lancées en boucle par python -m app.workers.indexer) :
 
@@ -12,15 +12,24 @@
 
 Décider à l'exécution (et non à la planification) rend le traitement convergent : quelle que
 soit la suite de changements, l'index finit par refléter l'état réel du document.
+
+SA-50 (modifications, suppressions, erreurs) :
+- nouvelle version / document modifié -> TOUS ses passages sont remplacés (jamais d'ajout à côté) ;
+- document retiré, devenu interne ou supprimé -> passages et vecteurs supprimés ;
+- erreur passagère -> nouvel essai automatique ; échec définitif -> relance manuelle (API) ;
+- pas de doublon : un traitement en attente max par document, remplacement complet des passages,
+  FAISS retire un id avant de le rajouter, et un document déjà à jour n'est pas retraité.
 """
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentChunk, IndexationJob
+from app.services.vector.embeddings import EmbeddingError
 from app.services.vector.index import VectorIndex
 
 logger = logging.getLogger("smartcampus.indexation")
@@ -149,12 +158,129 @@ def executer_job(db: Session, index: VectorIndex, job: IndexationJob) -> Indexat
     return job
 
 
+def erreur_passagere(exc: BaseException) -> bool:
+    """Erreur qui peut disparaître toute seule (service d'embedding ou base momentanément
+    indisponible) -> relance automatique. Un fichier illisible ou absent ne se répare pas seul."""
+    if isinstance(exc, FileNotFoundError):
+        return False
+    return isinstance(exc, (EmbeddingError, OperationalError, TimeoutError, ConnectionError, OSError))
+
+
+def _limites():
+    from app.core.config import get_settings
+
+    s = get_settings()
+    return s.indexer_max_tentatives, s.indexer_delai_relance_seconds
+
+
+def _attente_existante(db: Session, document_id: int, sauf: int) -> int | None:
+    return db.scalar(
+        select(IndexationJob.id).where(
+            IndexationJob.document_id == document_id, IndexationJob.statut == "en_attente", IndexationJob.id != sauf
+        )
+    )
+
+
 def enregistrer_echec(db: Session, job_id: int, exc: Exception) -> IndexationJob:
+    """SA-50 : erreur passagère -> nouvel essai automatique plus tard (délai doublé à chaque
+    fois) tant que INDEXER_MAX_TENTATIVES n'est pas atteint ; sinon statut « echoue »."""
     job = db.get(IndexationJob, job_id)
-    job.statut, job.erreur, job.termine_le = "echoue", f"{type(exc).__name__}: {exc}"[:1000], _maintenant()
+    job.erreur = f"{type(exc).__name__}: {exc}"[:1000]
+    max_tentatives, delai = _limites()
+    autre = _attente_existante(db, job.document_id, job.id)
+    if erreur_passagere(exc) and job.tentatives < max_tentatives and autre is None:
+        job.statut = "en_attente"
+        job.prochain_essai_le = _maintenant() + timedelta(seconds=delai * 2 ** (job.tentatives - 1))
+        job.termine_le = None
+        logger.warning("Traitement %s (%s) : %s -> nouvel essai à %s", job_id, job.document_code, job.erreur,
+                       job.prochain_essai_le.isoformat(timespec="seconds"))
+    else:
+        job.statut, job.termine_le = "echoue", _maintenant()
+        if autre is not None:
+            job.erreur = f"{job.erreur} (un traitement plus récent, n° {autre}, est déjà prévu)"[:1000]
+        logger.warning("Traitement %s échoué (%s) : %s", job_id, job.document_code, job.erreur)
     db.commit()
-    logger.warning("Traitement %s échoué (%s) : %s", job_id, job.document_code, job.erreur)
     return job
+
+
+class RelanceImpossible(ValueError):
+    pass
+
+
+def relancer_job(db: Session, job_id: int) -> IndexationJob:
+    """SA-50 : relance manuelle d'un traitement échoué. Le même traitement repart (pas de copie) ;
+    s'il y a déjà un traitement en attente pour ce document, c'est lui qui est renvoyé."""
+    job = db.scalar(select(IndexationJob).where(IndexationJob.id == job_id).with_for_update())
+    if job is None:
+        raise LookupError(f"Traitement {job_id} introuvable.")
+    if job.statut != "echoue":
+        raise RelanceImpossible(f"Seul un traitement échoué peut être relancé (statut actuel : {job.statut}).")
+    plus_recent = db.scalar(
+        select(IndexationJob.id).where(IndexationJob.document_id == job.document_id, IndexationJob.id > job.id).limit(1)
+    )
+    autre = _attente_existante(db, job.document_id, job.id)
+    if autre is not None:
+        db.commit()
+        return db.get(IndexationJob, autre)
+    if plus_recent is not None:
+        raise RelanceImpossible(f"Un traitement plus récent (n° {plus_recent}) existe pour ce document.")
+    job.statut, job.tentatives, job.force = "en_attente", 0, True
+    job.prochain_essai_le, job.termine_le, job.demarre_le = _maintenant(), None, None
+    db.commit()
+    return job
+
+
+def relancer_echecs(db: Session) -> list[int]:
+    """Relance le dernier traitement de chaque document quand celui-ci a échoué."""
+    derniers = db.execute(
+        text(
+            """
+            SELECT DISTINCT ON (document_id) id, statut FROM indexation_jobs
+            ORDER BY document_id, id DESC
+            """
+        )
+    ).all()
+    relances = []
+    for ligne in derniers:
+        if ligne.statut == "echoue":
+            relances.append(relancer_job(db, ligne.id).id)
+    return relances
+
+
+def recuperer_bloques(db: Session, minutes: int) -> int:
+    """Traitements restés « en_cours » trop longtemps (worker arrêté brutalement) : remis en attente."""
+    limite = _maintenant() - timedelta(minutes=minutes)
+    bloques = db.scalars(
+        select(IndexationJob).where(IndexationJob.statut == "en_cours", IndexationJob.demarre_le < limite).with_for_update(skip_locked=True)
+    ).all()
+    for job in bloques:
+        autre = _attente_existante(db, job.document_id, job.id)
+        if autre is None:
+            job.statut, job.prochain_essai_le = "en_attente", _maintenant()
+            job.erreur = "Interrompu (worker arrêté ?) : remis en attente."
+        else:
+            job.statut, job.termine_le = "echoue", _maintenant()
+            job.erreur = f"Interrompu ; remplacé par le traitement n° {autre}."
+    db.commit()
+    return len(bloques)
+
+
+def verifier_coherence(db: Session, index: VectorIndex) -> dict:
+    """Compare PostgreSQL et FAISS : vecteurs manquants, vecteurs en trop, passages orphelins."""
+    index.store.recharger_si_modifie()
+    ids_pg = set(db.scalars(select(DocumentChunk.id)))
+    manquants = sorted(i for i in ids_pg if not index.store.contient(i))
+    orphelins = db.scalar(
+        text("SELECT count(*) FROM document_chunks c WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = c.document_id)")
+    )
+    return {
+        "passages_postgresql": len(ids_pg),
+        "vecteurs_faiss": index.store.taille,
+        "vecteurs_manquants": len(manquants),
+        "vecteurs_en_trop": max(index.store.taille - (len(ids_pg) - len(manquants)), 0),
+        "passages_orphelins": orphelins or 0,
+        "coherent": not manquants and index.store.taille == len(ids_pg),
+    }
 
 
 @dataclass
@@ -162,11 +288,15 @@ class Bilan:
     changements: int = 0
     termines: int = 0
     echoues: int = 0
+    reportes: int = 0  # erreur passagère : nouvel essai prévu (SA-50)
     traitements: list[int] = field(default_factory=list)
 
 
 def traiter(db: Session, index: VectorIndex, max_jobs: int = 50) -> Bilan:
-    """Un passage complet : planification puis exécution des traitements prêts."""
+    """Un passage complet : reprise des traitements bloqués, planification, exécution."""
+    from app.core.config import get_settings
+
+    recuperer_bloques(db, get_settings().indexer_timeout_minutes)
     bilan = Bilan(changements=planifier_changements(db))
     for _ in range(max_jobs):
         job = prendre_job(db)
@@ -176,8 +306,10 @@ def traiter(db: Session, index: VectorIndex, max_jobs: int = 50) -> Bilan:
         bilan.traitements.append(job.id)
         if job.statut == "termine":
             bilan.termines += 1
-        else:
+        elif job.statut == "echoue":
             bilan.echoues += 1
+        else:
+            bilan.reportes += 1
     return bilan
 
 

@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     # Worker d'indexation (SA-49 / SA-50)
     indexer_poll_seconds: float = 5.0  # attente entre deux passages quand il n'y a rien à faire
     indexer_lot: int = 20  # traitements max par passage
+    indexer_max_tentatives: int = 3  # essais automatiques en cas d'erreur passagère (SA-50)
+    indexer_delai_relance_seconds: int = 30  # délai avant le 2e essai, doublé ensuite
+    indexer_timeout_minutes: int = 30  # « en_cours » depuis plus longtemps = worker interrompu
 
     # Mémoire temporaire des conversations (SA-26)
     memory_backend: str = "postgres"  # "postgres" ou "memory"
