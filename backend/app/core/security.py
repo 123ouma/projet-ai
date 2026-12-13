@@ -11,6 +11,12 @@ from fastapi import Header, HTTPException, status
 from app.core.config import get_settings
 
 
+def est_responsable(x_admin_token: str | None) -> bool:
+    """Vrai si le jeton fourni est celui du responsable (sans lever d'erreur)."""
+    expected = get_settings().admin_api_token
+    return bool(expected and x_admin_token and secrets.compare_digest(x_admin_token, expected))
+
+
 def require_responsable(x_admin_token: str | None = Header(default=None)) -> None:
     expected = get_settings().admin_api_token
     if not expected:

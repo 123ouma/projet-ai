@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # Protection provisoire des routes d'écriture, en attendant SA-28 (auth et rôles)
     admin_api_token: str | None = None
 
+    # Documents officiels (SA-41) : fichiers sur disque (volume persistant en Docker)
+    documents_dir: Path = _ROOT / "storage" / "documents"
+    documents_max_mb: int = 20
+
     # Mémoire temporaire des conversations (SA-26)
     memory_backend: str = "postgres"  # "postgres" ou "memory"
     memory_ttl_minutes: int = 60  # expiration après inactivité
