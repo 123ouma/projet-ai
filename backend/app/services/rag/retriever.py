@@ -2,7 +2,8 @@
 
 SimulatedRetriever : petit corpus de TEST et score par mots-clés (fr / en / arabizi).
 Il respecte le contrat 6.4 pour que SA-54/SA-55 avancent avant la livraison de SA-53.
-Quand SA-53 sera prêt, seul get_retriever() changera (moteur HTTP réel).
+Le moteur réel est FaissRetriever (vector_retriever.py), choisi par RAG_RETRIEVER=faiss
+(valeur par défaut) ; RAG_RETRIEVER=simulated garde le moteur simulé (démo sans documents).
 """
 import json
 import math
@@ -101,5 +102,15 @@ class SimulatedRetriever(Retriever):
 
 @lru_cache
 def get_retriever() -> Retriever:
-    """Dépendance FastAPI. À remplacer par le moteur réel quand SA-53 (Marwen) sera livré."""
-    return SimulatedRetriever()
+    """Dépendance FastAPI : moteur choisi par RAG_RETRIEVER (« faiss » ou « simulated »)."""
+    from app.core.config import get_settings
+
+    s = get_settings()
+    choix = s.rag_retriever.strip().lower()
+    if choix == "simulated":
+        return SimulatedRetriever()
+    if choix == "faiss":
+        from app.services.rag.vector_retriever import FaissRetriever
+
+        return FaissRetriever(base_publique=s.public_api_url, prefixe_api=s.api_prefix)
+    raise ValueError(f"RAG_RETRIEVER inconnu : {s.rag_retriever!r} (faiss ou simulated).")

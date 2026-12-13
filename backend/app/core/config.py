@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     chunk_size: int = 800  # taille cible d'un passage (caractères)
     chunk_overlap: int = 120  # chevauchement entre deux passages consécutifs
 
+    # Recherche pour le RAG (SA-53) : « faiss » (moteur réel) ou « simulated » (corpus de test)
+    rag_retriever: str = "faiss"
+    # Adresse publique de l'API, pour construire le lien des sources (ex. https://api.smartcampus.tn).
+    # Vide : lien relatif /api/v1/documents/{id}/fichier
+    public_api_url: str = ""
+
     # Worker d'indexation (SA-49 / SA-50)
     indexer_poll_seconds: float = 5.0  # attente entre deux passages quand il n'y a rien à faire
     indexer_lot: int = 20  # traitements max par passage

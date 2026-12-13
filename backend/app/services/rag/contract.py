@@ -32,6 +32,15 @@ class SearchResult(BaseModel):
     results: list[Passage]
 
 
+class SearchQuery(BaseModel):
+    """Entrée de POST /rag/search (SA-53)."""
+
+    query: str = Field(min_length=1, max_length=600)
+    establishment_code: str | None = Field(None, max_length=10, description="Filtre optionnel : IIT, ISB, ISA, 2i2s")
+    formation_id: str | None = Field(None, max_length=100, description="Filtre optionnel")
+    top_k: int = Field(5, ge=1, le=20)
+
+
 class RagStatus(str, Enum):
     ANSWERED = "ANSWERED"
     NO_RELIABLE_SOURCE = "NO_RELIABLE_SOURCE"
