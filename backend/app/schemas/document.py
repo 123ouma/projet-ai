@@ -68,3 +68,23 @@ class DocumentUpdate(BaseModel):
         if v is not None and not v.strip():
             raise ValueError("Le titre ne peut pas être vide.")
         return v.strip() if v else v
+
+
+class DocumentChangeOut(BaseModel):
+    """Une ligne du journal des changements (SA-48)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    document_id: int
+    document_code: str
+    operation: Literal["INSERT", "UPDATE", "DELETE"]
+    type_changement: Literal["ajout", "modification", "nouvelle_version", "publication", "retrait", "suppression"]
+    ancien_statut: str | None
+    nouveau_statut: str | None
+    ancienne_version: int | None
+    nouvelle_version: int | None
+    champs_modifies: list[str]
+    indexation_requise: bool
+    created_at: datetime
+    traite_le: datetime | None

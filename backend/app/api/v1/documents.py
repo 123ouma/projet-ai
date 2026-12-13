@@ -17,10 +17,11 @@ from sqlalchemy.orm import Session, noload, selectinload
 
 from app.core.database import get_db
 from app.core.security import est_responsable, require_responsable
-from app.models import Document, DocumentVersion, Etablissement, Formation
+from app.models import Document, DocumentChange, DocumentVersion, Etablissement, Formation
 from app.schemas.catalog import Page
 from app.schemas.document import (
     CODE_PATTERN,
+    DocumentChangeOut,
     DocumentDetail,
     DocumentOut,
     DocumentUpdate,
@@ -112,6 +113,21 @@ def list_documents(
 @router.get("/{document_id}", response_model=DocumentDetail, dependencies=[Depends(require_responsable)])
 def get_document(document_id: int, db: Session = Depends(get_db)):
     return _document_or_404(db, document_id)
+
+
+@router.get(
+    "/{document_id}/historique",
+    response_model=list[DocumentChangeOut],
+    dependencies=[Depends(require_responsable)],
+)
+def get_history(document_id: int, db: Session = Depends(get_db)):
+    """SA-48 : historique des changements (y compris d'un document supprimé), du plus récent au plus ancien."""
+    changements = db.scalars(
+        select(DocumentChange).where(DocumentChange.document_id == document_id).order_by(DocumentChange.id.desc())
+    ).all()
+    if not changements and db.get(Document, document_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Document {document_id} introuvable.")
+    return changements
 
 
 # ---------- Ajout ----------
