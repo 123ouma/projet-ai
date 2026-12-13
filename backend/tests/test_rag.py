@@ -184,3 +184,20 @@ def test_retriever_simule_ne_cite_que_les_passages_utiles(question, attendu):
     # faire citer le morceau « durée » pour une question sur les frais.
     choisis = selectionner_passages(SimulatedRetriever().search(question).results)
     assert [p.chunk_id for p in choisis] == attendu
+
+
+@pytest.mark.parametrize(
+    ("mode", "texte"),
+    [
+        # RC8.1 : garde-fous du service LLM (status="success" mais pas de réponse fondée)
+        ("guardrail_untrusted_context", "Je ne dispose pas de cette information dans le contexte fourni."),
+        ("guardrail_unsupported_number", "Je ne dispose pas de cette information dans le contexte fourni."),
+        ("guardrail_missing_admission", "I do not have that information in the provided context."),
+        # Mode inconnu mais texte « information absente » : pas de sources citées
+        ("llm_free_generation", "Ma 3andich ma3louma suffisante fel contexte."),
+    ],
+)
+def test_garde_fous_rc81_sans_source(mode, texte):
+    r = repondre("Quels sont les frais ?", "fr", FakeRetriever([passage(1, 0.9)]), FakeLLM(mode=mode, texte=texte))
+    assert r.status == RagStatus.NO_RELIABLE_SOURCE and r.sources == [] and r.needs_human_review is True
+    assert r.generation_mode == mode

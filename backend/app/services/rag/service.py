@@ -20,6 +20,25 @@ SANS_SOURCE = {
 }
 # Modes de /generate qui signifient « pas de réponse fondée sur le contexte »
 MODES_SANS_REPONSE = {"missing_context", "periodic_fee_requires_retrieval", "controlled_arabizi_limited"}
+# RC8.1 (OB) : les garde-fous renvoient status="success" avec un message « information absente ».
+PREFIXE_GARDE_FOU = "guardrail_"
+# Textes « information absente » du service LLM (UNKNOWN dans api.py) : jamais une réponse sourcée.
+REPONSES_SANS_INFO = {
+    "Je ne dispose pas de cette information dans le contexte fourni.",
+    "I do not have that information in the provided context.",
+    "Ma 3andich ma3louma suffisante fel contexte.",
+}
+
+
+def _sans_reponse(status: str, mode: str | None, reponse: str) -> bool:
+    mode = mode or ""
+    return (
+        status != "success"
+        or mode in MODES_SANS_REPONSE
+        or mode.startswith(PREFIXE_GARDE_FOU)
+        or not reponse.strip()
+        or reponse.strip() in REPONSES_SANS_INFO
+    )
 
 
 def _source(p: Passage) -> Source:
@@ -62,7 +81,7 @@ def repondre(
 
     contexte, utilises = construire_contexte(passages)
     generation = llm.generate(question, contexte, language)
-    if generation.status != "success" or generation.mode in MODES_SANS_REPONSE or not generation.response.strip():
+    if _sans_reponse(generation.status, generation.mode, generation.response):
         return sans_source(generation.mode)
 
     return RagAnswer(
