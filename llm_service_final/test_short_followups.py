@@ -22,7 +22,7 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual(data['intent'],intent)
         self.assertIs(data['online'],expected)
         self.assertIsNone(data['budget_dt'])
-        self.assertEqual(data['pipeline_version'],'qlora-v4-rc7')
+        self.assertEqual(data['pipeline_version'],api.PIPELINE)
 
     def test_online_with_history(self): self.check_mode('online','arabizi',True,self.history,'orientation')
     def test_online_without_history(self): self.check_mode('online','arabizi',True)

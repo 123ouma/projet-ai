@@ -1,12 +1,14 @@
 """V4: same local QLoRA, with conservative post-validation. Regression, not independent evaluation."""
 import json
+import os
+import guardrails as guard
 import re
 import unicodedata
 import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-MODEL = 'smartcampus-qlora-chat'
+MODEL = os.getenv('SMARTCAMPUS_OLLAMA_MODEL', 'smartcampus-qlora-chat')
 URL = 'http://127.0.0.1:11434/api/generate'
 FIELDS = ('bac_required', 'cin_copy_required', 'duration_years', 'fee_dt')
 INTENTS = ('admission', 'duree', 'tarif', 'other')
@@ -152,6 +154,10 @@ def validate_facts(obj, context):
                             ('fee_dt', explicit_fees(context))):
         value = out[field]
         if value is not None and evidence != {value}:
+            out[field] = None
+            rejected.append(field)
+    for field in FIELDS[:2]:
+        if out[field] is not None and guard.admission_evidence(context, field) is not out[field]:
             out[field] = None
             rejected.append(field)
     return out, rejected

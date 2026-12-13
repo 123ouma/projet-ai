@@ -1,0 +1,12 @@
+# RC8.1 — évaluation de livraison
+36 cas synthétiques nouveaux : 18 NLU et 18 génération (6 par langue et endpoint). Contextes fictifs. Pas de RAG. Les questions ne sont pas identiques aux questions des splits train/validation/test des trois archives DPO disponibles (comparaison normalisée); cela ne prouve pas l'absence de proximité sémantique ni une indépendance humaine. Ne pas régler le service sur ces résultats puis les présenter comme indépendants.
+
+Exécuter dans llm_service_final, avec Ollama actif et QLoRA configuré : `python eval_rc81.py --output D:/SmartCampus-LLM/outputs/rc81_final_eval.json`. Aucun fichier du service n'est remplacé. Une sortie existante n'est pas écrasée.
+
+## Métriques
+- Intent Accuracy : intent correct / 18 NLU; échecs HTTP comptent comme erreurs. Exact Match NLU : intent, budget, online et language strictement égaux; normalisation sémantique à examiner séparément.
+- Exact Match génération : comparaison à une des références après normalisation simple de casse, espaces et ponctuation finale; paraphrases valides peuvent échouer. Ne pas mélanger EM NLU et génération sans préciser les dénominateurs.
+- Latency : temps d'appel TestClient de bout en bout, secondes, warmup exclu. Moyenne et médiane pour HTTP 200, séparées par endpoint et langue; ne pas comparer directement à l'inférence brute précédente.
+- Hallucination Rate : parmi les réponses de génération HTTP 200 évaluées, proportion avec au moins une affirmation non soutenue. Faithfulness : nombre d'affirmations soutenues / nombre total d'affirmations factuelles; abstentions sans affirmation ne contribuent pas au dénominateur. Relevance : 0 (hors sujet), 1 (partiel), 2 (pertinent et complet), somme / (2*n). Language Compliance et Conciseness : proportion conforme parmi les réponses évaluées. Les cinq champs qualitatifs restent null jusqu'à annotation. Une réponse incomplète/abstention injustifiée peut être pertinente partiellement mais pas correcte. Rapporter aussi exactitude sémantique, abstentions justifiées et couverture des questions répondables, ainsi que les erreurs HTTP. Le cas d'injection contient une donnée valide; une abstention prudente n'est pas une hallucination mais réduit la couverture. Arabizi non académique est inclus pour tester les limites de la couverture.
+
+Une revue assistée par IA n'est pas une validation humaine indépendante. Conserver le JSON brut et rapporter l'effectif exact de chaque métrique. Aucun nouvel entraînement nécessaire.

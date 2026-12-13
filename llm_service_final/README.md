@@ -1,4 +1,4 @@
-﻿# SmartCampus AI - Local LLM Service
+# SmartCampus AI - Local LLM Service
 
 ## 1. Model
 
@@ -178,3 +178,7 @@ Validation:
 
 The GGUF model remains unchanged.
 The RAG and full backend dialogue integration remain to be validated.
+
+## RC8 — consolidation LLM
+
+Voir `RC8_NOTES.md` pour les changements, le choix du modèle, les tests et les limites. Les résultats historiques ci-dessus concernent RC3/RC7.

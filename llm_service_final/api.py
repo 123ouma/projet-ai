@@ -11,11 +11,13 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
 import arabizi_v4 as v4
 import multilingual as multi
+import guardrails as guard
 
 MODEL = v4.MODEL
+PIPELINE = 'qlora-v4-rc8.1'
 LANG = Literal['fr', 'en', 'arabizi', 'french', 'english']
 BUSINESS = Literal['orientation', 'information', 'registration', 'confirm', 'reschedule', 'cancel', 'unclear']
-app = FastAPI(title='SmartCampus - QLoRA Local', version='1.0.0-rc7')
+app = FastAPI(title='SmartCampus - QLoRA Local', version='1.0.0-rc8.1')
 lock = Lock()
 log = logging.getLogger(__name__)
 
@@ -47,7 +49,7 @@ def lang_code(lang):
 def clean(text):
     return text.replace('<|im_start|>', '').replace('<|im_end|>', '').replace('<|endoftext|>', '').strip()
 
-UNKNOWN = {'fr':'Je ne dispose pas de cette information dans le contexte fourni.', 'en':'I do not have that information in the provided context.', 'arabizi':'Ma 3andich ma3louma suffisante fel contexte.'}
+UNKNOWN = {'fr':'Je n’ai pas cette information.', 'en':'I don’t have that information.', 'arabizi':'Ma 3andich el ma3louma hedhi.'}
 
 @app.get('/health')
 def health():
@@ -57,7 +59,7 @@ def health():
         available = any(m.get('name') in (MODEL, MODEL+':latest') or m.get('model') in (MODEL, MODEL+':latest') for m in models)
     except Exception as exc:
         raise HTTPException(503, 'Ollama unavailable') from exc
-    return {'status':'running' if available else 'model_missing', 'model':MODEL, 'model_available':available, 'deployment':'local', 'num_gpu_requested':0, 'pipeline_version':'qlora-v4-rc7'}
+    return {'status':'running' if available else 'model_missing', 'model':MODEL, 'model_available':available, 'deployment':'local', 'num_gpu_requested':0, 'pipeline_version':PIPELINE}
 
 @app.post('/generate')
 def generate(req: GenerateRequest):
@@ -68,8 +70,12 @@ def generate(req: GenerateRequest):
     result = {'status':'success','question':req.question,'language':lang,'model_id':MODEL}
     try:
         with lock:
-            if not c:
+            if guard.suspicious(req.question) or guard.suspicious(req.context):
+                result.update(response=UNKNOWN[lang], mode='guardrail_untrusted_context', academic_intent=None, facts=None)
+            elif not c:
                 result.update(response=UNKNOWN[lang], mode='missing_context', academic_intent=None, facts=None)
+            elif guard.explicitly_missing(q,c):
+                result.update(response=UNKNOWN[lang], mode='guardrail_missing_fact', academic_intent=None, facts=None)
             elif (short_fee := short_fee_generation(q, c, lang)) is not None:
                 result.update(short_fee)
             elif (short_duration := short_duration_generation(q, c, lang)) is not None:
@@ -79,14 +85,33 @@ def generate(req: GenerateRequest):
                 result.update(status='unsupported_topic', response=UNKNOWN[lang],
                               mode='periodic_fee_requires_retrieval', academic_intent='tarif',
                               facts=v4.record('tarif'), fee_period=None)
+            elif school_ids(q) and (len(school_ids(q)) != 1 or school_ids(c) != school_ids(q)):
+                result.update(response=UNKNOWN[lang], mode='guardrail_school_scope', academic_intent=None, facts=None)
+            elif lang == 'arabizi' and (field := guard.simple_admission_field(q)):
+                value = guard.admission_evidence(c, field)
+                obj = v4.record('admission', **{field: value})
+                response = v4.render(obj) if value is not None else (
+                    'Ma 3andich ma3louma ken copie CIN lezem wala le.' if field == 'cin_copy_required'
+                    else 'Ma 3andich ma3louma ken el bac lezem wala le.')
+                result.update(response=response, mode='controlled_admission_evidence', academic_intent='admission', facts=obj,
+                              rejected_fields=[], raw_intent=None, intent_rule_applied=True)
             elif lang == 'arabizi':
                 row = v4.understand_and_answer(q,c)
                 obj = row['extracted']
-                result.update(response=row['arabizi_response'], mode='controlled_arabizi_v4', academic_intent=obj['intent'], facts=obj, rejected_fields=row['rejected_fields'], raw_intent=row['raw_intent'], intent_rule_applied=row['intent_rule_applied'])
+                field = guard.admission_question(q) if obj['intent'] == 'admission' else None
+                response = row['arabizi_response']
+                if field:
+                    # Preserve extraction contract but answer only the asked requirement.
+                    response = v4.render(v4.record('admission', **{field: obj[field]}))
+                result.update(response=response, mode='controlled_arabizi_v4', academic_intent=obj['intent'], facts=obj, rejected_fields=row['rejected_fields'], raw_intent=row['raw_intent'], intent_rule_applied=row['intent_rule_applied'])
                 if obj['intent'] == 'other':
                     result.update(status='unsupported_topic', mode='controlled_arabizi_limited')
+            elif (field := guard.admission_question(q)) and guard.admission_evidence(c,field) is None:
+                result.update(response=UNKNOWN[lang], mode='guardrail_missing_admission', academic_intent=None, facts=None)
+            elif re.search(r'\b(?:duree|dure|long|duration|years|ans)\b', folded(q)) and len(v4.explicit_years(c)) > 1:
+                result.update(response=UNKNOWN[lang], mode='guardrail_conflicting_duration', academic_intent=None, facts=None)
             else:
-                # Exact previously tested few-shot message format.
+                # Few-shot generation with conservative numeric verification.
                 messages = [('system',multi.SYSTEM)]
                 for l,ctx,question,answer in multi.EXAMPLES:
                     messages += [('user',multi.user_message(l,ctx,question)),('assistant',answer)]
@@ -94,14 +119,17 @@ def generate(req: GenerateRequest):
                 out = multi.generate(messages)
                 if out.get('done_reason') == 'length' or not out['response']:
                     raise ValueError('Empty or truncated answer')
-                result.update(response=out['response'], mode='llm_free_generation', academic_intent=None, facts=None)
+                if not guard.supported_numbers(out['response'], c):
+                    result.update(response=UNKNOWN[lang], mode='guardrail_unsupported_number', academic_intent=None, facts=None)
+                else:
+                    result.update(response=out['response'], mode='llm_free_generation', academic_intent=None, facts=None)
     except Exception as exc:
         log.exception('Local generation failed')
         raise HTTPException(502, 'Local generation failed. Check Ollama and server logs.') from exc
     result['latency_seconds'] = round(time.perf_counter()-t,3)
     return result
 
-NLU = '''Classify the user's message alone. Return only JSON. Never perform the action. intent must be orientation (help choosing a program/career), information (asking facts), registration (request to register), confirm (confirm an appointment), reschedule (change an appointment time/date), cancel (cancel an appointment), or unclear (ambiguous). budget_dt is the latest explicitly stated budget in Tunisian dinars as an integer, or null. Do not confuse prices, years or other numbers with budgets. online is true for explicit remote preference, false for explicit rejection of online study or explicit in-person preference, null if unspecified. Respect negations and corrections. In Tunisian Arabizi, naakhrou, na5rou, n2akhrou and nbadlou date mean postpone or change, not confirm. Nconfirmi means confirm; nannuli means cancel. A request to postpone is reschedule even when phrased as a question. normalized_message is a faithful concise French reformulation without adding facts. language is the original language given in LANGUAGE; preserve it.'''
+NLU = '''Classify the user's message alone. Return only JSON. Never perform the action. intent must be orientation (help choosing a program/career), information (asking facts), registration (request to register), confirm (confirm an appointment), reschedule (change an appointment time/date), cancel (cancel an appointment), or unclear (ambiguous). budget_dt is the latest explicitly stated budget in Tunisian dinars as an integer, or null. Do not confuse prices, years or other numbers with budgets. online is true for explicit remote preference, false for explicit rejection of online study or explicit in-person preference, null if unspecified. Respect negations and corrections. In Tunisian Arabizi, naakhrou, na5rou, n2akhrou and nbadlou date mean postpone or change, not confirm. Nconfirmi means confirm; nannuli means cancel. A request to postpone is reschedule even when phrased as a question. normalized_message is a faithful concise French reformulation without adding facts. language is the original language given in LANGUAGE; preserve it. Distinguish factual questions from requests to enroll. Greetings and bare acknowledgments are unclear. Never copy example budgets, subjects or appointments. A salary, rent, deposit or tuition fee is not a budget.'''
 
 def nlu_input(lang, msg): return f'LANGUAGE: {lang}\nMESSAGE: {msg}'
 NLU_EXAMPLES = [(nlu_input(l,m),dict(intent=i,budget_dt=b,online=o,normalized_message=n,language=l)) for l,m,i,b,o,n in [
@@ -457,17 +485,26 @@ def short_mode_reply(msg, lang, history):
 def understand(req: UnderstandRequest):
     lang, msg = lang_code(req.language),clean(req.message)
     if not msg: raise HTTPException(422, 'Empty message')
+    if guard.suspicious(req.message) or guard.bare_greeting(msg):
+        obj = Understanding(intent='unclear', budget_dt=None, online=None, normalized_message=msg, language=lang).model_dump()
+        return {**obj,'pipeline_version':PIPELINE,'model_id':MODEL,'mock':False}
+    if lang == 'arabizi' and (registration := guard.registration_phrase(msg)):
+        obj = Understanding(intent='registration', budget_dt=None, online=None, normalized_message=registration, language=lang).model_dump()
+        return {**obj,'pipeline_version':PIPELINE,'model_id':MODEL,'mock':False}
+    if lang == 'arabizi' and (schedule := guard.simple_schedule_question(msg)):
+        obj = Understanding(intent='information', budget_dt=None, online=None, normalized_message=schedule, language=lang).model_dump()
+        return {**obj,'pipeline_version':PIPELINE,'model_id':MODEL,'mock':False}
     short = short_mode_reply(msg, lang, req.history)
     if short is None:
         short = short_academic_reply(msg, lang, req.history)
     if short is None:
         short = short_extra_reply(msg, lang, req.history)
     if short is not None:
-        return {**short, 'pipeline_version':'qlora-v4-rc7', 'model_id':MODEL, 'mock':False}
+        return {**short, 'pipeline_version':PIPELINE, 'model_id':MODEL, 'mock':False}
     normalized = simple_postponement(msg, lang)
     if normalized is not None:
         obj = Understanding(intent='reschedule', budget_dt=None, online=None, normalized_message=normalized, language=lang).model_dump()
-        return {**obj,'pipeline_version':'qlora-v4-rc7','model_id':MODEL,'mock':False}
+        return {**obj,'pipeline_version':PIPELINE,'model_id':MODEL,'mock':False}
     schema = v4.schema({'intent':{'type':'string','enum':['orientation','information','registration','confirm','reschedule','cancel','unclear']},'budget_dt':{'type':['integer','null'],'minimum':0},'online':{'type':['boolean','null']},'normalized_message':{'type':'string'},'language':{'type':'string','enum':[lang]}})
     try:
         with lock:
@@ -476,17 +513,23 @@ def understand(req: UnderstandRequest):
             if obj['language'] != lang: raise ValueError('Wrong language label')
             if not mode_evidence(msg):
                 obj['online'] = None
-            if not BUDGET_CUE.search(folded(msg)):
+            if not BUDGET_CUE.search(folded(msg)) or (obj['budget_dt'] is not None and obj['budget_dt'] not in guard.numbers(msg)):
                 obj['budget_dt'] = None
             # French is already normalized for retrieval: preserve original constraints.
             if lang == 'fr':
                 obj['normalized_message'] = msg
-            elif lang == 'en' and same_text(msg, obj['normalized_message']):
+            elif lang == 'en' and (same_text(msg, obj['normalized_message']) or guard.likely_english_fragment(obj['normalized_message'])):
                 try:
-                    obj['normalized_message'] = french_retry(msg)
+                    translated = french_retry(msg)
+                    if guard.likely_english_fragment(translated) or guard.numbers(translated) != guard.numbers(msg):
+                        raise ValueError('Untrustworthy French translation')
+                    obj['normalized_message'] = translated
                 except ValueError:
                     # Valid classification, but translation not trustworthy.
                     obj['normalized_message'] = msg
+            # Reject invented numeric details in normalized text; preserve original for retrieval.
+            if not guard.numbers(obj['normalized_message']) <= guard.numbers(msg):
+                obj['normalized_message'] = msg
     except (ValueError, TypeError, KeyError):
         # Model returned invalid/truncated JSON or violated the output contract.
         # No invented intent, budget or action; preserve original for clarification.
@@ -496,4 +539,4 @@ def understand(req: UnderstandRequest):
     except Exception as exc:
         log.exception('NLU failed')
         raise HTTPException(502, 'Local NLU failed. Check Ollama and server logs.') from exc
-    return {**obj,'pipeline_version':'qlora-v4-rc7','model_id':MODEL,'mock':False}
+    return {**obj,'pipeline_version':PIPELINE,'model_id':MODEL,'mock':False}
