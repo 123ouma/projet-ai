@@ -1,6 +1,7 @@
 ﻿from dataclasses import dataclass
 
 from .tool_config import get_tool_config, MAX_TOOL_CALLS
+from .agent_config import get_config_store
 
 
 @dataclass(frozen=True)
@@ -34,5 +35,13 @@ def authorize_tool(
 
     if config.kind != "READ" or config.requires_confirmation:
         return PolicyDecision(False, "ACTION_BLOCKED")
+
+    try:
+        settings = get_config_store().load()
+    except (OSError, ValueError):
+        return PolicyDecision(False, "CONFIG_UNAVAILABLE")
+
+    if tool_name not in settings.allowed_tools:
+        return PolicyDecision(False, "TOOL_DISABLED_BY_ADMIN")
 
     return PolicyDecision(True, "AUTHORIZED")

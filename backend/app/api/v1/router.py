@@ -7,3 +7,6 @@ api_router = APIRouter()
 api_router.include_router(admissions.router)
 api_router.include_router(formations.router)
 api_router.include_router(conversations.router)
+
+from app.api.v1 import agent_config
+api_router.include_router(agent_config.router)

@@ -57,3 +57,36 @@ Integration avec le ToolRegistry reel a valider.
 Selection automatique limitee a l'orientation et au budget.
 Les actions metier restent bloquees.
 La validation metier des arguments depend de SA-65.
+
+## API de configuration responsable
+
+- GET /api/v1/agent/config
+- PUT /api/v1/agent/config
+
+Configuration persistante au format JSON :
+
+- allowed_tools : outils metier autorises.
+- allowed_source_ids : documents RAG autorises.
+
+## Protection et application
+
+- Authentification administrateur provisoire.
+- Verification dynamique des outils autorises.
+- Filtrage des documents avant generation LLM.
+- Blocage en cas de configuration corrompue.
+
+## Validation finale
+
+- SA-61 : 20 tests.
+- SA-67 : 42 tests.
+- Total : 62/62 tests reussis en 3.23 secondes.
+- Swagger GET : HTTP 200.
+- Swagger PUT : HTTP 200.
+- Jeton invalide : HTTP 401.
+
+## Limites restantes
+
+Integration avec le retriever FAISS reel et le ToolRegistry SA-65.
+Les documents doc-A et doc-B sont fictifs.
+Le Dashboard responsable pourra consommer cette API.
+Le stockage JSON necessite un volume persistant en Docker.
