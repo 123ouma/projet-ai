@@ -49,7 +49,10 @@ def build_agent_graph(deps: AgentDependencies):
         partial(read_tools_node, deps=deps)
     )
 
-    graph.add_node("action", action_node)
+    graph.add_node(
+        "action",
+        partial(action_node, deps=deps)
+    )
 
     graph.add_node("clarification", clarification_node)
 

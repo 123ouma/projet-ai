@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.schemas.llm import UnderstandIn
+from app.services.agent.actions import ActionsEnAttente, get_actions_en_attente
 from app.services.agent.graph import build_agent_graph
 from app.services.agent.integration import build_agent_dependencies
 from app.services.agent.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult, get_tool_registry
@@ -55,14 +56,16 @@ def agent_chat(
     retriever: Retriever = Depends(get_retriever),
     registry: ToolRegistry = Depends(get_tool_registry),
     memory: ConversationMemory = Depends(get_memory),
+    en_attente: ActionsEnAttente = Depends(get_actions_en_attente),
 ):
     """Un tour de conversation avec l'agent : compréhension → routage → RAG ou outils → réponse.
 
     information → RAG avec sources (seulement les documents autorisés dans /agent/config) ;
     orientation → outils du catalogue (search_tarifs si budget, sinon search_formations) ;
-    inscription / rendez-vous → bloqué (confirmation, SA-63) ; message ambigu → clarification.
+    inscription / rendez-vous → SA-63 : résumé + confirmation « oui / non » avant toute exécution
+    (rôle « anonyme » tant que l'authentification SA-28 n'est pas branchée) ; message ambigu → clarification.
     """
-    graphe = build_agent_graph(build_agent_dependencies(llm, retriever, registry, memory))
+    graphe = build_agent_graph(build_agent_dependencies(llm, retriever, registry, memory, en_attente))
     etat = graphe.invoke({"session_id": str(session_id), "message": payload.message, "language": payload.language})
     return AgentChatOut(
         session_id=str(session_id),

@@ -254,6 +254,8 @@ class Outil(BaseModel):
     requires_confirmation: bool = False
     entree: type[Entree]
     fonction: Callable[[CatalogApi, Any], Resultat]
+    # SA-63 : pour un outil ACTION, phrase de confirmation montrée au candidat (arguments validés)
+    resume: Callable[[Any, str], str] | None = None
 
 
 OUTILS_CONSULTATION: list[Outil] = [

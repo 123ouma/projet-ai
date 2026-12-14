@@ -192,7 +192,7 @@ def read_tools_node(
         }
 
 
-def action_node(state: AgentState) -> dict:
+def blocked_action(state: AgentState) -> dict:
     return {
         "answer": message_for(state, "action"),
         "needs_confirmation": True,
@@ -200,6 +200,25 @@ def action_node(state: AgentState) -> dict:
         "tool_calls": [],
         "tool_results": [],
     }
+
+
+def action_node(
+    state: AgentState,
+    deps: AgentDependencies | None = None
+) -> dict:
+
+    # SA-63 : sans gestionnaire sécurisé, ou en cas d'erreur, l'action reste bloquée
+    if deps is None or deps.action is None:
+        return blocked_action(state)
+
+    try:
+        return deps.action(state)
+
+    except Exception:
+        return {
+            **blocked_action(state),
+            "error": "ACTION_UNAVAILABLE",
+        }
 
 
 def clarification_node(state: AgentState) -> dict:

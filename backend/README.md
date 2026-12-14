@@ -17,6 +17,7 @@ Structure conforme au document d'architecture SA-4 (§8).
 | SA-65 | Outils de consultation de l'agent (8 outils READ sur les API du catalogue, contrat ToolCall/ToolResult) (Souhaila) | `app/services/agent/tools/`, `app/api/v1/agent.py` |
 | SA-62 | Sélection et appel des outils par l'agent LangGraph (SA-61/SA-67, Oumayma) : filtres explicites du message, appel du ToolRegistry SA-65, réponse fr/en/arabizi écrite à partir des données, route `/agent/chat/{session_id}` (Souhaila) | `app/services/agent/tool_selector.py`, `app/services/agent/integration.py`, `app/api/v1/agent.py` |
 | SA-66 | Parcours d'orientation personnalisé : profil cumulé sur la conversation (niveau, domaine, budget, établissement), questions manquantes une seule fois, résultats filtrés par domaine et classés par prix (Souhaila) | `app/services/agent/orientation.py` |
+| SA-63 | Sécurité des actions de l'agent : confirmation explicite « oui / non » (5 min, arguments figés, exécution unique), connexion obligatoire si l'outil l'exige, route publique jamais exécutante, journal d'audit (Souhaila) | `app/services/agent/actions.py` |
 | SA-26 | Mémoire temporaire des conversations : expiration après inactivité, fenêtre de contexte bornée pour le LLM, purge | `app/services/memory/`, `app/api/v1/conversations.py` |
 
 ## Démarrage
@@ -176,6 +177,31 @@ question du budget (même règle que le service LLM RC8.1). Une réponse courte 
 Le mode en ligne / présentiel est noté mais pas filtré (absent du catalogue).
 Les questions du parcours n'ont pas de source (ce ne sont pas des informations) : `read_tools_node`
 accepte pour cela le statut `NEEDS_INFO` (petite extension de `nodes.py`, SA-61).
+
+## Sécurité des actions de l'agent (SA-63)
+
+Inscription, confirmer / annuler / reporter un rendez-vous = outils de type `ACTION` : ils modifient
+des données et ne sont **jamais** exécutés directement.
+
+1. L'intention doit être déclarée dans `ACTIONS_PAR_INTENTION` et l'outil exister dans le registre
+   avec le type `ACTION` (un outil `READ` n'est jamais accepté comme action). Sinon : « action pas
+   encore disponible en ligne, contactez l'administration ».
+2. Connexion obligatoire si l'outil a `requires_auth` (rôle `anonyme` refusé ; branchement SA-28 à faire).
+3. Arguments lus dans le message, **validés avant** de demander la confirmation, puis **figés**.
+4. L'agent résume l'action et demande « oui / non » (fr / en / arabizi). Seul un « oui » court et
+   explicite (« oui », « je confirme », « ey », « nconfirmi »…) exécute, dans les **5 minutes**, **une
+   seule fois** (`call_id` = identifiant de l'action). « Non » annule. Tout autre message rappelle la
+   question. Une nouvelle demande remplace l'ancienne.
+5. `ToolRegistry.execute(call, confirmed=True)` est réservé à cette couche ; `POST /agent/tools/call`
+   renvoie toujours `NEEDS_CONFIRMATION` pour une action.
+6. Journal `smartcampus.agent.audit` : demande, exécution, échec, annulation, expiration, refus
+   (identifiants, outil, rôle, **noms** des arguments seulement).
+
+⚠️ Aucune API d'action (rendez-vous, inscription) n'existe encore : `ACTIONS_PAR_INTENTION` est vide
+et le flux complet est testé avec un outil simulé (`tests/test_agent_sa63.py`). Pour brancher une
+action : ajouter l'outil `ACTION` (avec `resume`) au registre, puis son `ActionSpec` à
+`ACTIONS_PAR_INTENTION`. Les actions en attente sont gardées en mémoire du processus (une instance
+du backend) ; à déplacer en base si plusieurs instances.
 
 ## Outils de l'agent (SA-65)
 

@@ -2,7 +2,7 @@
 
 execute() ne lève jamais d'exception vers l'agent : il renvoie toujours un ToolResult
 avec un statut du contrat (OK, NOT_FOUND, INVALID_ARGUMENTS, FORBIDDEN, UNAVAILABLE…).
-Les règles de sécurité complètes (confirmation des ACTION, journalisation) relèvent de SA-63.
+Une ACTION n'est exécutée qu'avec confirmed=True, donné par la couche SA-63 (actions.py).
 """
 import logging
 from functools import lru_cache
@@ -42,14 +42,20 @@ class ToolRegistry:
             for o in self._outils.values()
         ]
 
-    def execute(self, call: ToolCall) -> ToolResult:
+    def outil(self, name: str) -> Outil | None:
+        return self._outils.get(name)
+
+    def execute(self, call: ToolCall, *, confirmed: bool = False) -> ToolResult:
+        """confirmed=True est réservé à la couche de sécurité SA-63 (après un « oui » explicite du
+        candidat). La route publique POST /agent/tools/call ne le passe jamais : une ACTION n'y
+        est jamais exécutée."""
         outil = self._outils.get(call.tool)
         if outil is None:
             return ToolResult(call_id=call.call_id, status=ToolStatus.INVALID_ARGUMENTS, error=f"Outil inconnu : {call.tool}.")
         if outil.requires_auth and call.user_role == "anonyme":
             return ToolResult(call_id=call.call_id, status=ToolStatus.FORBIDDEN, error="Connexion requise pour cet outil.")
-        if outil.kind == ToolKind.ACTION and outil.requires_confirmation:
-            # Aucun outil ACTION n'existe encore : la confirmation explicite sera gérée par SA-63.
+        if outil.kind == ToolKind.ACTION and not confirmed:
+            # Toute ACTION exige la confirmation explicite du candidat (SA-63), même si elle l'oubliait.
             return ToolResult(call_id=call.call_id, status=ToolStatus.NEEDS_CONFIRMATION, error="Confirmation du candidat requise.")
         try:
             arguments = outil.entree.model_validate(call.arguments)

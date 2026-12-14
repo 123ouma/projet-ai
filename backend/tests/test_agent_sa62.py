@@ -217,4 +217,6 @@ def test_route_agent_chat_action_bloquee(registre):
     finally:
         app.dependency_overrides.clear()
     body = r.json()
-    assert body["route"] == "action" and body["needs_confirmation"] is True and body["tool_calls"] == []
+    # SA-63 : aucune API d'action n'existe encore -> rien n'est exécuté, le candidat est orienté vers l'administration
+    assert body["route"] == "action" and body["tool_calls"] == [] and body["needs_human_review"] is True
+    assert "mazelet mech disponible" in body["answer"]

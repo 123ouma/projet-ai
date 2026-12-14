@@ -4,10 +4,11 @@
 - render_tool_results : réponse au candidat (fr / en / arabizi) écrite UNIQUEMENT à partir
   des données renvoyées par les outils ; une valeur absente est dite « non renseignée ».
 - build_agent_dependencies : LLM (SA-36), mémoire (SA-26/SA-37), RAG (SA-54/SA-55, filtré
-  par les sources autorisées de SA-67) et parcours d'orientation (SA-66) sur les outils (SA-65).
+  par les sources autorisées de SA-67) et parcours d'orientation (SA-66) sur les outils (SA-65) et actions sécurisées (SA-63).
 """
 from collections.abc import Callable
 
+from app.services.agent.actions import ActionsEnAttente, build_action_handler, router_confirmation
 from app.services.agent.dependencies import AgentDependencies
 from app.services.agent.orientation import build_orientation, continue_orientation
 from app.services.agent.source_policy import build_authorized_rag
@@ -138,10 +139,13 @@ def build_agent_dependencies(
     retriever: Retriever,
     registry: ToolRegistry,
     memory: ConversationMemory,
+    actions_en_attente: ActionsEnAttente | None = None,
+    user_role: str = "anonyme",
 ) -> AgentDependencies:
     def understand(message: str, language: str, history: list[dict[str, str]]) -> dict:
         comprehension = llm.understand(message, language, history).model_dump()
-        return continue_orientation(comprehension, {"history": history}, message)
+        comprehension = router_confirmation(comprehension, history, message)  # SA-63
+        return continue_orientation(comprehension, {"history": history}, message)  # SA-66
 
     return AgentDependencies(
         understand=understand,
@@ -149,4 +153,5 @@ def build_agent_dependencies(
         read_tools=build_orientation(registry_executor(registry), render_tool_results),
         load_history=memory.context_for_llm,
         save_history=memory.add,
+        action=build_action_handler(registry, actions_en_attente or ActionsEnAttente(), user_role),
     )
