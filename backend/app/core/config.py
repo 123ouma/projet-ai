@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     memory_max_chars: int = 8000  # taille max du contexte envoyé au LLM
     memory_max_stored: int = 100  # messages max conservés par session
 
+    # Service LLM local d'Oumayma (RC3, Ollama) — SA-36
+    llm_api_url: str = "http://127.0.0.1:8001"  # URL de base du service (llm_service_final)
+    llm_api_key: str | None = None  # optionnelle : envoyée en X-API-Key si le service l'exige
+    llm_timeout_seconds: float = 120.0  # génération CPU : ~6 s en moyenne, plus au premier appel
+
+    # Outils de l'agent (SA-65) : URL des API du catalogue appelées par les outils
+    agent_catalog_api_url: str = "http://127.0.0.1:8000/api/v1"
+
 
 @lru_cache
 def get_settings() -> Settings:
