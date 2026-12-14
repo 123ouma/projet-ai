@@ -11,6 +11,7 @@ Structure conforme au document d'architecture SA-4 (§8).
 | SA-16 | PostgreSQL : connexion SQLAlchemy, exécuteur de migrations SQL, docker-compose avec healthcheck | `app/core/database.py`, `app/db/migrate.py`, `database/migrations/001_init.sql`, `docker-compose.yml` |
 | SA-20 | API des formations et des programmes (liste filtrée et paginée, détail, création, modification, archivage, programme par année/semestre) | `app/api/v1/formations.py` |
 | SA-21 | API des tarifs et des conditions d'admission, consultation par budget, comparaison de 2 à 4 formations | `app/api/v1/admissions.py` |
+| SA-65 | Outils de consultation de l'agent (8 outils READ sur les API du catalogue, contrat ToolCall/ToolResult) (Souhaila) | `app/services/agent/tools/`, `app/api/v1/agent.py` |
 | SA-26 | Mémoire temporaire des conversations : expiration après inactivité, fenêtre de contexte bornée pour le LLM, purge | `app/services/memory/`, `app/api/v1/conversations.py` |
 
 ## Démarrage
@@ -62,6 +63,33 @@ Consultation publique ; les routes d'écriture exigent l'en-tête `X-Admin-Token
 | GET | `/conversations/{session_id}/messages` (historique) | SA-26 |
 | GET | `/conversations/{session_id}/context` (fenêtre pour le LLM) | SA-26 |
 | DELETE | `/conversations/{session_id}` | SA-26 |
+
+## Outils de l'agent (SA-65)
+
+Outils de **consultation** (type `READ`) que l'agent LangGraph (SA-61, Oumayma) peut appeler.
+Ils réutilisent les API du catalogue (SA-20 / SA-21) et suivent le contrat SD ↔ OB
+(proposition de contrats SD pour la réunion 2 : ToolDefinition → ToolCall → ToolResult).
+
+| Outil | API utilisée |
+|---|---|
+| `list_etablissements` | `GET /etablissements` |
+| `search_formations` | `GET /formations` (établissement, niveau, domaine, texte) |
+| `get_formation` | `GET /formations/{id}` |
+| `get_programme` | `GET /formations/{id}/programme` |
+| `get_tarifs` | `GET /formations/{id}/tarifs` |
+| `get_conditions` | `GET /formations/{id}/conditions` |
+| `search_tarifs` | `GET /tarifs?budget_max=` (orientation par budget, SA-66) |
+| `compare_formations` | `GET /formations/compare` |
+
+Routes :
+- `GET /api/v1/agent/tools` : descriptions et schémas d'entrée (JSON Schema) pour configurer l'agent (SA-67) ;
+- `POST /api/v1/agent/tools/call` : `{"call_id", "tool", "arguments"}` → `{"call_id", "status", "data", "sources", "error"}`.
+
+Statuts : `OK`, `NOT_FOUND`, `INVALID_ARGUMENTS`, `FORBIDDEN`, `NEEDS_CONFIRMATION`, `UNAVAILABLE`
+(toujours HTTP 200 : l'agent lit le statut). Arguments validés avant l'appel (argument inconnu refusé).
+Une donnée absente reste `null` ou une liste vide avec un message : aucun tarif, condition ou URL n'est inventé.
+Depuis Python (LangGraph) : `get_tool_registry().execute(ToolCall(...))`.
+Variable : `AGENT_CATALOG_API_URL` (défaut `http://127.0.0.1:8000/api/v1`).
 
 ## Migrations
 

@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     memory_max_chars: int = 8000  # taille max du contexte envoyé au LLM
     memory_max_stored: int = 100  # messages max conservés par session
 
+    # Outils de l'agent (SA-65) : URL des API du catalogue appelées par les outils
+    agent_catalog_api_url: str = "http://127.0.0.1:8000/api/v1"
+
 
 @lru_cache
 def get_settings() -> Settings:
