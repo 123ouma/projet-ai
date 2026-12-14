@@ -159,6 +159,16 @@ def read_tools_node(
         answer = result.get("answer")
         sources = result.get("sources", [])
 
+        # SA-66 : question du parcours d'orientation (pas une information factuelle, donc sans source)
+        if result.get("status") == "NEEDS_INFO" and isinstance(answer, str) and answer.strip():
+            return {
+                "answer": answer,
+                "sources": [],
+                "tool_calls": result.get("tool_calls", []),
+                "tool_results": result.get("tool_results", []),
+                "needs_human_review": False,
+            }
+
         if (
             result.get("status") != "OK"
             or not isinstance(answer, str)

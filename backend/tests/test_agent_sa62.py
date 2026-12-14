@@ -166,7 +166,9 @@ def test_rendu_sans_resultat_exploitable():
 # ---------- Graphe LangGraph SA-61 avec les vraies dépendances ----------
 def test_graphe_orientation_avec_vrais_outils(registre):
     deps = build_agent_dependencies(FakeLLM(budget=6000), SimulatedRetriever(), registre, memoire())
-    etat = build_agent_graph(deps).invoke({"session_id": "s-1", "message": "Nheb na9ra b 6000 DT", "language": "arabizi"})
+    # profil complet (SA-66) : l'agent cherche directement, sans poser de question
+    message = "Nheb na9ra licence informatique, el budget 6000 DT"
+    etat = build_agent_graph(deps).invoke({"session_id": "s-1", "message": message, "language": "arabizi"})
     assert etat["route"] == "read_tools"
     assert etat["tool_calls"][0]["tool"] == "search_tarifs"
     assert etat["tool_results"][0]["status"] == "OK"
@@ -194,13 +196,14 @@ def test_route_agent_chat(registre):
     app.dependency_overrides[get_memory] = lambda: memoire()
     try:
         r = TestClient(app).post("/api/v1/agent/chat/3f6c2b8e-4d1a-4c7e-9f2b-1a2b3c4d5e6f",
-                                 json={"message": "Quelles formations avec 6000 DT ?", "language": "fr"})
+                                 json={"message": "Une licence en informatique, budget 6000 DT ?", "language": "fr"})
     finally:
         app.dependency_overrides.clear()
     body = r.json()
     assert r.status_code == 200
     assert body["intent"] == "orientation" and body["route"] == "read_tools"
-    assert body["tool_calls"] == [{"tool": "search_tarifs", "arguments": {"budget_max_dt": 6000, "limit": 10}}]
+    assert body["tool_calls"] == [{"tool": "search_tarifs",
+                                   "arguments": {"budget_max_dt": 6000, "niveau": "licence", "limit": 10}}]
     assert "5200 DT par an" in body["answer"] and body["sources"]
 
 

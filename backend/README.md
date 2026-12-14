@@ -16,6 +16,7 @@ Structure conforme au document d'architecture SA-4 (§8).
 | SA-54 / SA-55 | Passages → LLM (contexte sourcé, limite 2 500 car.) et `POST /rag/answer` avec sources ; recherche simulée en attendant SA-53 (Souhaila) | `app/services/rag/`, `app/api/v1/rag.py` |
 | SA-65 | Outils de consultation de l'agent (8 outils READ sur les API du catalogue, contrat ToolCall/ToolResult) (Souhaila) | `app/services/agent/tools/`, `app/api/v1/agent.py` |
 | SA-62 | Sélection et appel des outils par l'agent LangGraph (SA-61/SA-67, Oumayma) : filtres explicites du message, appel du ToolRegistry SA-65, réponse fr/en/arabizi écrite à partir des données, route `/agent/chat/{session_id}` (Souhaila) | `app/services/agent/tool_selector.py`, `app/services/agent/integration.py`, `app/api/v1/agent.py` |
+| SA-66 | Parcours d'orientation personnalisé : profil cumulé sur la conversation (niveau, domaine, budget, établissement), questions manquantes une seule fois, résultats filtrés par domaine et classés par prix (Souhaila) | `app/services/agent/orientation.py` |
 | SA-26 | Mémoire temporaire des conversations : expiration après inactivité, fenêtre de contexte bornée pour le LLM, purge | `app/services/memory/`, `app/api/v1/conversations.py` |
 
 ## Démarrage
@@ -155,6 +156,26 @@ candidat en parle, la réponse le dit au lieu de filtrer. Sans résultat sourcé
 ⚠️ RAG via l'agent : par défaut **aucun document n'est autorisé** (`allowed_source_ids: []`, SA-67).
 Le responsable doit ajouter les `document_id` avec `PUT /api/v1/agent/config` (jeton admin), sinon les
 questions `information` répondent « pas d'information vérifiée ».
+
+## Parcours d'orientation personnalisé (SA-66)
+
+Pour l'intention `orientation`, l'agent ne cherche pas tout de suite : il construit le **profil** du
+candidat sur toute la conversation (messages précédents + message actuel, le plus récent gagne).
+
+1. **Questions** (une à la fois, chacune **une seule fois**, dans la langue du candidat) :
+   niveau → domaine → budget. « Peu importe » est accepté : la question n'est pas reposée.
+2. **Recherche** (outils SA-65) : `search_tarifs` si un budget est connu, sinon `search_formations`.
+3. **Personnalisation** : formations hors du domaine demandé retirées (l'API `/tarifs` ne filtre pas
+   le domaine), classement du moins cher au plus cher, rappel du profil utilisé
+   (« Selon votre profil : licence · informatique · budget ≤ 6000 DT/an. »).
+
+Règles : un nombre n'est un budget que s'il est annoncé (« budget », « max »…) ou s'il répond à la
+question du budget (même règle que le service LLM RC8.1). Une réponse courte (« licence »,
+« informatique ») que le LLM classe `unclear` reste dans le parcours ; une vraie question
+(« Quelles sont les conditions d'admission ? ») n'est pas détournée et va au RAG.
+Le mode en ligne / présentiel est noté mais pas filtré (absent du catalogue).
+Les questions du parcours n'ont pas de source (ce ne sont pas des informations) : `read_tools_node`
+accepte pour cela le statut `NEEDS_INFO` (petite extension de `nodes.py`, SA-61).
 
 ## Outils de l'agent (SA-65)
 
