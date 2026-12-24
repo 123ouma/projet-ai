@@ -1,0 +1,10 @@
+PyMuPDF>=1.26.7,<1.27
+beautifulsoup4
+lxml
+python-docx
+pytest
+numpy
+transformers>=4.45,<5
+sentence-transformers>=3,<6
+pytesseract
+Pillow
