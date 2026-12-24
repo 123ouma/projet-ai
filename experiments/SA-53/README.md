@@ -2,7 +2,7 @@
 
 | Fichier | Rôle |
 |---|---|
-| `09_SA53_Evaluation_V5.ipynb` | évaluation sur le corpus V5, **à lancer dès réception de l'archive** |
+| `09_SA53_Evaluation_V5.ipynb` | évaluation sur le corpus V5, reconstruit depuis V4 et isb.tn ou fourni par Islem |
 | `questions_v5.jsonl` | 79 questions : 45 en français, 10 sur les semestres, 12 en anglais, 12 en arabizi |
 | `08_SA53_Advanced_Retrieval.ipynb`, `questions_v4.jsonl` | évaluation V4, figée sur le commit `4af6a79` |
 

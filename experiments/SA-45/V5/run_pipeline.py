@@ -28,8 +28,18 @@ def verify_rows(blobroot):
                 assert norm(tabs[0].text_content())==f"semestre {r['semester']}"
                 key=(r['formation_key'],r['semester'],norm(r['course_name'])); assert key not in seen; seen.add(key)
                 groups[(r['formation_key'],int(r['semester']))].append(r)
-    assert len(seen)==619, f'Unexpected CSV row count: {len(seen)}'
+    # collecte_isb.py écrit le nombre de lignes attendu ; sans lui, on garde celui de la première collecte (619).
+    rapport=ROOT/'inputs/collecte.json'
+    attendu=json.loads(rapport.read_text(encoding='utf8'))['rows'] if rapport.exists() else 619
+    assert len(seen)==attendu, f'Unexpected CSV row count: {len(seen)} != {attendu}'
     return groups
+
+def reject_reason(child):
+    """Un fragment réduit au titre de sa section (« Objectifs ») ou à une lettre ne répond à aucune question."""
+    text=norm(child['text'])
+    if text==norm(child.get('section_title')): return 'TITLE_ONLY'
+    if len(text)<3: return 'FRAGMENT_TOO_SHORT'
+    return None
 
 def build(blobroot, no_embeddings=False):
     from transformers import AutoTokenizer
@@ -108,11 +118,15 @@ def build(blobroot, no_embeddings=False):
     for p in parents:
         assert count(p['text'])<=600
         if p.get('content_origin')!='STRUCTURED_TABLE': assert ''.join(c['text'] for c in sorted(grouped[p['parent_id']],key=lambda c:c['child_index']))==p['text']
+    # La reconstruction des parents est vérifiée ci-dessus : on peut maintenant écarter les fragments inutiles.
+    excluded_children=[dict(reason=reject_reason(c),record=c) for c in children if reject_reason(c)]
+    children=[c for c in children if not reject_reason(c)]
+    assert {p['parent_id'] for p in parents}=={c['parent_id'] for c in children}, 'Parent sans fragment utile'
     table_ids={c.get('table_unit_id') for c in children if c.get('table_unit_id')}
     tables=[t for t in tables if t['table_unit_id'] in table_ids]; assert {t['table_unit_id'] for t in tables}==table_ids
     out=ROOT/'outputs'/datetime.now().strftime('v5_%Y%m%d_%H%M%S'); out.mkdir(parents=True,exist_ok=False)
-    for name,data in [('parent_chunks.jsonl',parents),('child_chunks.jsonl',children),('table_units.jsonl',tables),('excluded_parents.jsonl',excluded),('isb_evidence.jsonl',evidence)]: write(out/name,data)
-    m=dict(corpus_version='hybrid-v5',status='EXPERIMENTAL',parent_chunks=len(parents),child_chunks=len(children),formations_covered=len({c['formation_key'] for c in children}),excluded_parents=len(excluded),isb_verified_html_rows=len(evidence),academic_content_verified=False,privacy_review_completed=False,retrieval_quality_validated=False,legacy_pdf_corpus_reextracted=False,rag_publication=False,source_evidence_schema_requires_retrieval_adapter=True,file_checksums={p.name:sha(p.read_bytes()) for p in out.glob('*.jsonl')})
+    for name,data in [('parent_chunks.jsonl',parents),('child_chunks.jsonl',children),('table_units.jsonl',tables),('excluded_parents.jsonl',excluded),('excluded_children.jsonl',excluded_children),('isb_evidence.jsonl',evidence)]: write(out/name,data)
+    m=dict(corpus_version='hybrid-v5',status='EXPERIMENTAL',parent_chunks=len(parents),child_chunks=len(children),formations_covered=len({c['formation_key'] for c in children}),excluded_parents=len(excluded),excluded_children=len(excluded_children),isb_verified_html_rows=len(evidence),academic_content_verified=False,privacy_review_completed=False,retrieval_quality_validated=False,legacy_pdf_corpus_reextracted=False,rag_publication=False,source_evidence_schema_requires_retrieval_adapter=True,file_checksums={p.name:sha(p.read_bytes()) for p in out.glob('*.jsonl')})
     (out/'manifest.json').write_text(json.dumps(m,indent=2),encoding='utf8')
     if not no_embeddings:
         import numpy as np
@@ -126,5 +140,8 @@ def build(blobroot, no_embeddings=False):
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser(); ap.add_argument('--blobs',type=Path,default=Path.home()/'Downloads/SmartCampus_Data_Sprint1_PostgreSQL/SmartCampus_Data/data/document_store/blobs'); ap.add_argument('--tests-only',action='store_true'); ap.add_argument('--no-embeddings',action='store_true'); args=ap.parse_args()
-    subprocess.run([sys.executable,'-m','pytest','-q'],cwd=ROOT,check=True)
+    # Dans le dépôt, les tests SA-44 sont à la racine ; dans l'archive autonome, à côté de ce fichier.
+    depot=ROOT.parents[2] if len(ROOT.parents)>2 else ROOT
+    base=ROOT if (ROOT/'tests').is_dir() else depot
+    subprocess.run([sys.executable,'-m','pytest','-q','tests'],cwd=base,check=True)
     if not args.tests_only: build(args.blobs,args.no_embeddings)
