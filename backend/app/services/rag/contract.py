@@ -23,7 +23,7 @@ class Passage(BaseModel):
     formation_id: str | None = None
     title: str | None = None  # proposition SD : titre lisible du document
     score: float = Field(description="Score technique de recherche, pas une probabilité de vérité")
-    rerank_score: float | None = Field(None, description="Note du Cross-Encoder (moteurs « avance » et « v4 »)")
+    rerank_score: float | None = Field(None, description="Note du Cross-Encoder (moteurs « avance » et « corpus »)")
 
 
 class SearchResult(BaseModel):

@@ -185,15 +185,15 @@ candidat ── /rag/answer ── SA-53 FaissRetriever ────────
 |---|---|---|
 | `faiss` | documents publiés | dense seule |
 | `avance` | documents publiés | dense + BM25 (RRF), Cross-Encoder, Top-10 → Top-3 |
-| `v4` | corpus V4 **validé** (SA-45) | idem, plus l'extrait du parent |
+| `corpus` | corpus hybride **validé** (SA-45) | idem, plus l'extrait du parent |
 
 ```bash
 pip install -r requirements-rerank.txt                       # Cross-Encoder et MiniLM (PyTorch)
-python -m app.scripts.index_v4 chemin/vers/v4 --controle     # vérifie la livraison V4, n'écrit rien
-python -m app.scripts.index_v4 chemin/vers/v4                # index servi par l'API
+python -m app.scripts.index_corpus chemin/vers/corpus --controle     # vérifie la livraison, n'écrit rien
+python -m app.scripts.index_corpus chemin/vers/corpus                # index servi par l'API
 ```
 
-- L'index V4 est refusé si un parent manque, si le mapping a un trou ou est décalé, ou si aucun passage n'est
+- L'index est refusé si un parent manque, si le mapping a un trou ou est décalé, ou si aucun passage n'est
   validé. Un index `--experimental` sert à l'évaluation ; l'API refuse de le charger.
 - « … à l'IIT ? » filtre sur l'IIT (`RAG_FILTRE_AUTO`) ; sans résultat, la recherche est refaite sans ce filtre.
 - Si le Cross-Encoder ne se charge pas, la recherche continue sans reranking et l'erreur est dans les logs.

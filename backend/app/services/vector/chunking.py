@@ -81,37 +81,18 @@ def _extraire_sa44(data: bytes, fmt: str) -> list[tuple[int | None, str]]:
 
 
 def blocs_en_pages(blocs: list[dict]) -> list[tuple[int | None, str]]:
-    """Regroupe les blocs SA-44 par page.
-
-    - un bloc `review_required` (OCR) n'est JAMAIS gardé : il n'a pas été validé ;
-    - dans un PDF, SA-44 donne le contenu d'un tableau deux fois (blocs de texte + bloc table) :
-      on garde la version tableau (« Licence | 5200 DT ») et on retire les lignes en double.
-    """
+    """Regroupe les blocs SA-44 par page. Un bloc `review_required` (OCR) n'est JAMAIS gardé : il n'a
+    pas été validé. Sur une page de PDF avec tableau, SA-44 donne une ligne par bloc : on les recolle."""
     blocs = [b for b in blocs if not b.get("review_required")]
-    tableaux: dict[int | None, list[dict]] = {}
+    avec_tableau = {b["page"] for b in blocs if b["kind"] == "table" and b.get("bbox")}
+    pages: dict[int | None, str] = {}
+    precedent: dict[int | None, str] = {}
     for b in blocs:
-        if b["kind"] == "table" and b.get("bbox"):
-            tableaux.setdefault(b["page"], []).append(b)
-    pages: dict[int | None, list[str]] = {}
-    for b in blocs:
-        texte = b["text"]
-        if b["kind"] != "table" and b.get("bbox"):
-            cellules: set[str] = set()
-            for t in tableaux.get(b["page"], []):
-                if _se_touchent(b["bbox"], t["bbox"]):
-                    cellules |= {_compact(ligne) for rang in t["rows"] for c in rang for ligne in c.splitlines()}
-            texte = "\n".join(ligne for ligne in texte.splitlines() if _compact(ligne) not in cellules or not ligne.strip())
-        if texte.strip():
-            pages.setdefault(b["page"], []).append(texte)
-    return [(n, "\n\n".join(textes)) for n, textes in pages.items()]
-
-
-def _compact(texte: str) -> str:
-    return re.sub(r"\s+", " ", texte).strip()
-
-
-def _se_touchent(a: list[float], b: list[float]) -> bool:
-    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+        n = b["page"]
+        lignes = n in avec_tableau and b["kind"] == precedent.get(n) == "text"
+        pages[n] = pages[n] + ("\n" if lignes else "\n\n") + b["text"] if n in pages else b["text"]
+        precedent[n] = b["kind"]
+    return list(pages.items())
 
 
 def nettoyer(texte: str) -> str:

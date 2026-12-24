@@ -7,7 +7,7 @@ import types
 import numpy as np
 import pytest
 
-from app.services.rag.avance import corpus_v4 as v4
+from app.services.rag.avance import corpus_hybride as v4
 from app.services.rag.avance import metriques as m
 from app.services.rag.avance.hybride import BM25, fusion_rrf, mots
 from app.services.rag.avance.pipeline import (
@@ -216,7 +216,7 @@ EMB = HashingEmbedder(dim=256)
 def livraison(dossier, statuts=("verified", "verified", "à vérifier"), decaler=False, **remplace):
     textes = ["Frais de la licence Big Data : 5200 DT", "Débouchés : data scientist, analyste", "Admission sur dossier et entretien"]
     childs = [{"chunk_id": f"C{i}", "parent_id": f"P{i}", "text": t, "embedding_text": f"Licence Big Data | {t}",
-               "formation_name": "Licence Big Data", "section_title": f"S{i}", "verification_status": s}
+               "formation_name": "Licence Big Data", "section_title": f"S{i}", "verification_status": s, "source_block_ids": [i], "version_id": 1}
               for i, (t, s) in enumerate(zip(textes, statuts))]
     parents = [{"parent_id": f"P{i}", "text": f"Présentation. {t}. Contact.", "institution": "ISB" if i == 1 else "IIT",
                 "source_url": f"https://exemple.tn/{i}"} for i, t in enumerate(textes)]
@@ -231,11 +231,11 @@ def livraison(dossier, statuts=("verified", "verified", "à vérifier"), decaler
 
 
 def test_v4_index_seulement_les_passages_valides(tmp_path):
-    corpus = v4.CorpusV4.lire(livraison(tmp_path / "in"))
+    corpus = v4.CorpusHybride.lire(livraison(tmp_path / "in"))
     assert corpus.verifier_alignement(EMB) > 0.999 and corpus.statuts == {"verified": 2, "à vérifier": 1}
     manifest = v4.construire_index(corpus, tmp_path / "out", EMB.name)
     assert (manifest["childs_livres"], manifest["childs_indexes"]) == (3, 2)
-    source = v4.SourceV4(tmp_path / "out", EMB)
+    source = v4.SourceCorpus(tmp_path / "out", EMB)
     r = rechercher("admission entretien frais licence", source, Strategie(rerank=False))
     assert {p.cle for p in r.passages} == {"C0", "C1"}
     p = next(p for p in r.passages if p.cle == "C0")
@@ -246,23 +246,23 @@ def test_v4_index_seulement_les_passages_valides(tmp_path):
 
 
 def test_v4_experimental_refuse_par_l_api(tmp_path):
-    corpus = v4.CorpusV4.lire(livraison(tmp_path / "in", statuts=("review",) * 3))
+    corpus = v4.CorpusHybride.lire(livraison(tmp_path / "in", statuts=("review",) * 3))
     with pytest.raises(v4.CorpusInvalide, match="Aucun passage validé"):
         v4.construire_index(corpus, tmp_path / "out", EMB.name)
     v4.construire_index(corpus, tmp_path / "exp", EMB.name, experimental=True)
     with pytest.raises(v4.CorpusInvalide, match="interdit"):
-        v4.SourceV4(tmp_path / "exp", EMB)
-    assert len(v4.SourceV4(tmp_path / "exp", EMB, experimental=True).passages) == 3
+        v4.SourceCorpus(tmp_path / "exp", EMB)
+    assert len(v4.SourceCorpus(tmp_path / "exp", EMB, experimental=True).passages) == 3
     with pytest.raises(v4.CorpusInvalide, match="absent"):
-        v4.SourceV4(tmp_path / "rien", EMB)
+        v4.SourceCorpus(tmp_path / "rien", EMB)
 
 
 def test_v4_passages_modifies_apres_construction(tmp_path):
-    v4.construire_index(v4.CorpusV4.lire(livraison(tmp_path / "in")), tmp_path / "out", EMB.name)
+    v4.construire_index(v4.CorpusHybride.lire(livraison(tmp_path / "in")), tmp_path / "out", EMB.name)
     f = tmp_path / "out" / "passages.jsonl"
     f.write_text(f.read_text(encoding="utf-8").replace("5200", "9999"), encoding="utf-8")
     with pytest.raises(v4.CorpusInvalide, match="modifié"):
-        v4.SourceV4(tmp_path / "out", EMB)
+        v4.SourceCorpus(tmp_path / "out", EMB)
 
 
 @pytest.mark.parametrize("remplace, message", [
@@ -274,16 +274,16 @@ def test_v4_passages_modifies_apres_construction(tmp_path):
 ])
 def test_v4_fichiers_incoherents(tmp_path, remplace, message):
     with pytest.raises(v4.CorpusInvalide, match=message):
-        v4.CorpusV4.lire(livraison(tmp_path / "in", **remplace))
+        v4.CorpusHybride.lire(livraison(tmp_path / "in", **remplace))
 
 
 def test_v4_mapping_decale_et_fichier_manquant(tmp_path):
-    corpus = v4.CorpusV4.lire(livraison(tmp_path / "in", decaler=True))  # tailles bonnes, contenu faux
+    corpus = v4.CorpusHybride.lire(livraison(tmp_path / "in", decaler=True))  # tailles bonnes, contenu faux
     with pytest.raises(v4.CorpusInvalide, match="ne correspondent pas"):
         corpus.verifier_alignement(EMB)
     (tmp_path / "in" / "vector_mapping.json").unlink()
     with pytest.raises(v4.CorpusInvalide, match="mapping"):
-        v4.CorpusV4.lire(tmp_path / "in")
+        v4.CorpusHybride.lire(tmp_path / "in")
 
 
 @pytest.mark.parametrize("nom, contenu", [
@@ -301,7 +301,7 @@ def test_v4_marques_de_sa44_respectees(tmp_path, marque):
     lignes = [json.loads(x) for x in (d / "child_chunks.jsonl").read_text(encoding="utf-8").splitlines()]
     lignes[0].update(marque)
     (d / "child_chunks.jsonl").write_text("\n".join(map(json.dumps, lignes)), encoding="utf-8")
-    assert [p["chunk_id"] for p in v4.CorpusV4.lire(d).passages if v4.publiable(p)] == ["C1"]
+    assert [p["chunk_id"] for p in v4.CorpusHybride.lire(d).passages if v4.publiable(p)] == ["C1"]
 
 
 def _reecrire(d, modifier):
@@ -314,7 +314,7 @@ def _reecrire(d, modifier):
 def test_v4_titre_seul_ecarte(tmp_path):
     d = livraison(tmp_path / "in", statuts=("verified",) * 3)
     _reecrire(d, lambda x: (x[0].update(text="Semestre 1", section_title="Semestre 1"), x[1].update(text="القانون الدستوري")))
-    corpus = v4.CorpusV4.lire(d)
+    corpus = v4.CorpusHybride.lire(d)
     assert v4.construire_index(corpus, tmp_path / "a", EMB.name)["childs_indexes"] == 2
     assert v4.construire_index(corpus, tmp_path / "b", EMB.name, experimental=True)["titres_seuls"] == 1
     assert v4.construire_index(corpus, tmp_path / "c", EMB.name, experimental=True, garder_titres=True)["childs_indexes"] == 3
@@ -328,8 +328,8 @@ def test_v4_meme_texte_dans_deux_formations_garde_les_deux(tmp_path):
             x[i].update(text="Programme commun", formation_key=f, institution_key="isb")
 
     _reecrire(d, meme)
-    v4.construire_index(v4.CorpusV4.lire(d), tmp_path / "out", EMB.name)
-    r = rechercher("programme", v4.SourceV4(tmp_path / "out", EMB), Strategie(rerank=False))
+    v4.construire_index(v4.CorpusHybride.lire(d), tmp_path / "out", EMB.name)
+    r = rechercher("programme", v4.SourceCorpus(tmp_path / "out", EMB), Strategie(rerank=False))
     assert sorted(p.formation for p in r.passages) == ["isb-finance", "isb-management"]
     assert {p.etablissement for p in r.passages} == {"ISB"}
 
@@ -339,4 +339,97 @@ def test_v4_manifeste_verifie(tmp_path, manifest):
     d = livraison(tmp_path / "in")
     (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(v4.CorpusInvalide):
-        v4.CorpusV4.lire(d)
+        v4.CorpusHybride.lire(d)
+
+
+# ---------- Corpus V5 : provenance HTML ----------
+def livraison_v5(d, **modif):
+    """Deux semestres de Finance au schéma de run_pipeline.py (V5), avec sa quarantaine et ses manifests."""
+    import hashlib
+
+    d.mkdir()
+    page, childs, parents = "a" * 64, [], []
+    for s, matieres in ((1, ["Microéconomie", "Droit commercial"]), (2, ["Statistiques"])):
+        preuves = [{"course_name": x, "semester": str(s), "source_sha256": page, "xpath": f"//li[{i}]"} for i, x in enumerate(matieres)]
+        c = {"parent_id": f"P{s}", "institution_key": "isb", "formation_key": "isb-finance", "formation_name": "Licence finance",
+             "source_url": "https://isb.tn/finance", "sha256": page, "section_type": "PROGRAMME", "section_title": f"Semestre {s}",
+             "semester_number": s, "source_block_ids": [], "source_evidence": preuves, "provenance_kind": "VERIFIED_HTML_XPATH",
+             "verification_status": "verified", "text": f"Semestre {s}\n" + "\n".join(matieres)}
+        parents.append(c)
+        childs.append({**c, "chunk_id": f"C{s}", "embedding_text": f"Licence finance\n{c['text']}", **(modif if s == 1 else {})})
+
+    def ecrire(nom, lignes):
+        (d / nom).write_text("\n".join(map(json.dumps, lignes)), encoding="utf-8")
+        return hashlib.sha256((d / nom).read_bytes()).hexdigest()
+
+    somme = ecrire("child_chunks.jsonl", childs)
+    ecrire("parent_chunks.jsonl", parents)
+    exclus = ecrire("excluded_parents.jsonl", [{"reason": "TITLE_ONLY", "record": {}}])
+    ecrire("vector_mapping.jsonl", [{"vector_id": i, "chunk_id": c["chunk_id"], "parent_id": c["parent_id"]} for i, c in enumerate(childs)])
+    np.save(d / "minilm_embeddings.npy", EMB.embed_passages([c["embedding_text"] for c in childs]))
+    manifest = {"corpus_version": "hybrid-v5", "parent_chunks": 2, "child_chunks": 2, "file_checksums": {"excluded_parents.jsonl": exclus}}
+    (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (d / "embeddings_manifest.json").write_text(json.dumps({"model": v4.MODELE_CORPUS, "vectors": 2, "corpus_sha256": somme}), encoding="utf-8")
+    return d
+
+
+def test_v5_provenance_html_acceptee_et_semestre(tmp_path):
+    corpus = v4.CorpusHybride.lire(livraison_v5(tmp_path / "in"))
+    assert corpus.version == "hybrid-v5" and [p["semestre"] for p in corpus.passages] == [1, 2]
+    assert v4.construire_index(corpus, tmp_path / "out", EMB.name)["provenances"] == {"VERIFIED_HTML_XPATH": 2}
+    p = rechercher("statistiques", v4.SourceCorpus(tmp_path / "out", EMB), Strategie("lexical", rerank=False)).passages[0]
+    assert p.titre == "Licence finance — Semestre 2" and p.source_url == "https://isb.tn/finance"
+
+
+@pytest.mark.parametrize("modif, message", [
+    ({"source_evidence": []}, "sans preuve"),
+    ({"sha256": "b" * 64}, "autre page"),
+    ({"semester_number": 2}, "autre semestre"),
+    ({"text": "Semestre 1\nMatière inventée"}, "absent de ses preuves"),
+    ({"source_evidence": [{"course_name": "x", "semester": "1", "source_sha256": "a" * 64}]}, "incomplète"),
+])
+def test_v5_preuve_invalide_refusee(tmp_path, modif, message):
+    with pytest.raises(v4.CorpusInvalide, match=message):
+        v4.CorpusHybride.lire(livraison_v5(tmp_path / "in", **modif))
+
+
+def test_v5_provenance_inconnue_non_publiable(tmp_path):
+    corpus = v4.CorpusHybride.lire(livraison_v5(tmp_path / "in", provenance_kind="AUTRE"))
+    assert [v4.publiable(p) for p in corpus.passages] == [False, True]
+
+
+@pytest.mark.parametrize("champ", ["academic_content_verified", "privacy_review_completed"])
+def test_v5_publication_refusee_sans_relecture(tmp_path, champ):
+    d = livraison_v5(tmp_path / "in")
+    m = json.loads((d / "manifest.json").read_text())
+    (d / "manifest.json").write_text(json.dumps({**m, champ: False}))
+    corpus = v4.CorpusHybride.lire(d)
+    with pytest.raises(v4.CorpusInvalide, match="relecture à faire"):
+        v4.construire_index(corpus, tmp_path / "out", EMB.name)
+    v4.construire_index(corpus, tmp_path / "exp", EMB.name, experimental=True)
+
+
+def test_v5_manifests_effectifs_et_embeddings(tmp_path):
+    d = livraison_v5(tmp_path / "in")
+    m = json.loads((d / "manifest.json").read_text())
+    (d / "manifest.json").write_text(json.dumps({**m, "child_chunks": 390}))
+    with pytest.raises(v4.CorpusInvalide, match="annonce 390"):
+        v4.CorpusHybride.lire(d)
+    (d / "manifest.json").write_text(json.dumps(m))
+    (d / "embeddings_manifest.json").write_text(json.dumps({"corpus_sha256": "0" * 64}))  # vecteurs d'un autre corpus
+    with pytest.raises(v4.CorpusInvalide, match="versions mélangées"):
+        v4.CorpusHybride.lire(d)
+
+
+def test_annotations_par_regle(tmp_path):
+    passages = v4.CorpusHybride.lire(livraison_v5(tmp_path / "in")).passages
+    f = tmp_path / "q.jsonl"
+    f.write_text("\n".join(map(json.dumps, [
+        {"id": "ok", "question": "x", "regles": [{"formation": "isb-finance", "semestre": 2}]},
+        {"id": "contenu", "question": "x", "regles": [{"formation": "isb-finance", "contient": "DROIT"}]},
+        {"id": "vide", "question": "x", "regles": [{"formation": "isb-finance", "semestre": 9}]},
+        {"id": "perdu", "question": "x", "pertinents": {"ancien": 2, "P1": 1}},
+        {"id": "ids", "question": "x", "pertinents": {"ancien": 1, "P1": 2}}])), encoding="utf-8")
+    gardees, ecartees = m.resoudre(m.charger_questions(f), passages)
+    assert {q["id"]: q["pertinents"] for q in gardees} == {"ok": {"P2": 2}, "contenu": {"P1": 2}, "ids": {"P1": 2}}
+    assert ecartees == ["vide", "perdu"]

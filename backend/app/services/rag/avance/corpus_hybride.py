@@ -1,28 +1,33 @@
-"""Index FAISS opérationnel du corpus V4 (SA-45, Islem) : contrôle, construction, recherche.
+"""Index FAISS opérationnel du corpus hybride (SA-45, Islem) : contrôle, construction, recherche.
 
-Rien n'est recalculé : ni extraction, ni chunking, ni embeddings. On lit les fichiers livrés, on
-vérifie qu'ils vont ensemble, puis on construit l'index.
+Rien n'est recalculé : ni extraction, ni chunking, ni embeddings. On lit les fichiers livrés (V4 ou
+V5), on vérifie qu'ils vont ensemble, puis on construit l'index.
 
 Dossier attendu, sous-dossiers compris (noms reconnus par motif) :
-    *child*.jsonl      519 childs       *parent*.jsonl    263 parents
-    *.npy              matrice (519, 384) normalisée L2
-    *mapping*          ligne de la matrice -> chunk_id (.json, .jsonl ou .csv)
-    manifest*.json     facultatif : sommes de contrôle et modèle, vérifiés s'ils sont là
+    *child*.jsonl, *parent*.jsonl    passages (« excluded_* » est ignoré : quarantaine d'Islem)
+    *.npy                            un vecteur normalisé L2 par child
+    *mapping*                        ligne de la matrice -> chunk_id (.json, .jsonl ou .csv)
+    *manifest*.json                  facultatif : sommes de contrôle, effectifs, modèle, relectures
 
-Titres seuls : un child réduit à son titre (« Semestre 1 », « A propos ») n'apporte aucune réponse, mais
-son texte d'embedding contient l'établissement, la formation et la section : il ressemble donc beaucoup
-aux questions sans pouvoir y répondre. Il est écarté de l'index (environ un child V4 sur quatre).
+Provenance, deux schémas acceptés :
+    SA42_BLOCS            V4 : source_block_ids + version_id
+    VERIFIED_HTML_XPATH   V5 : source_evidence, une preuve (XPath, SHA-256 de la page) par matière
 
-Publication : seuls les passages au statut validé entrent dans l'index servi par l'API. Le mode
-expérimental prend tout, pour l'évaluation, et l'API refuse de charger un tel index.
+Titres seuls : un child réduit à son titre (« Semestre 1 », « A propos ») ne répond à rien, mais son
+texte d'embedding cite l'établissement et la formation. Il est écarté de l'index.
+
+Publication : l'index servi par l'API ne prend que des passages validés, de provenance connue, et
+seulement si le manifest ne dit pas que la relecture académique ou de confidentialité reste à faire.
+Le mode expérimental prend tout, pour l'évaluation, et l'API refuse de charger un tel index.
 """
 import csv
 import hashlib
 import json
 import os
+import re
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -31,7 +36,7 @@ from app.services.rag.avance.hybride import BM25
 from app.services.rag.avance.pipeline import ETABLISSEMENTS, Candidat, Filtres, SourcePassages
 from app.services.vector.faiss_store import FaissStore
 
-MODELE_V4 = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+MODELE_CORPUS = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 STATUTS_VALIDES = {"verified", "validated", "approved", "verifie", "valide", "approuve", "publie", "published"}
 _CODES = {e.casefold(): e for e in ETABLISSEMENTS}  # « iit » -> « IIT », comme dans le catalogue
 # Champ interne -> noms acceptés dans les fichiers livrés (seul endroit à adapter si un nom diffère).
@@ -49,6 +54,8 @@ CHAMPS = {
     "document_id": ("document_key", "document_id", "source_id"),
     "page": ("page", "page_start", "pages"),
     "statut": ("verification_status", "statut_verification", "validation_status", "statut", "status"),
+    "semestre": ("semester_number", "semestre"),
+    "source_sha256": ("sha256", "source_sha256"),
     "destination": ("destination_v4", "destination"),
 }
 
@@ -75,7 +82,7 @@ def _jsonl(chemin: Path) -> list[dict]:
 
 
 def _un_fichier(dossier: Path, *motifs: str) -> Path | None:
-    trouves = sorted({f for m in motifs for f in dossier.rglob(m) if f.is_file()})
+    trouves = sorted({f for m in motifs for f in dossier.rglob(m) if f.is_file() and not f.name.startswith("excluded")})
     if len(trouves) > 1:
         raise CorpusInvalide(f"Plusieurs fichiers pour {motifs} : {[f.name for f in trouves]}. N'en garder qu'un.")
     return trouves[0] if trouves else None
@@ -113,32 +120,78 @@ def lire_mapping(chemin: Path, n: int) -> list[str]:
     return [positions[i] for i in range(n)]
 
 
-def _verifier_manifestes(dossier: Path, fichiers: tuple[Path, ...]) -> None:
-    sommes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in fichiers}
-    for m in sorted(dossier.rglob("manifest*.json")):
+def _verifier_manifestes(dossier: Path, f_child: Path, f_parent: Path, n_child: int, n_parent: int) -> dict:
+    """Contrôle les fichiers décrits par les manifests ; renvoie leurs champs réunis."""
+    champs: dict = {}
+    for m in sorted(dossier.rglob("*manifest*.json")):
         manifest = json.loads(m.read_text(encoding="utf-8-sig"))
-        attendus = dict(manifest.get("file_checksums") or {})
+        attendus = {n: s for n, s in (manifest.get("file_checksums") or {}).items()}
         if manifest.get("corpus_sha256"):  # manifest des embeddings : corpus à partir duquel ils ont été calculés
-            attendus[fichiers[0].name] = manifest["corpus_sha256"]
-        for nom, somme in sommes.items():
-            if nom in attendus and attendus[nom] != somme:
+            attendus[f_child.name] = manifest["corpus_sha256"]
+        for nom, somme in attendus.items():
+            fichier = next((f for f in (f_child, f_parent, m.parent / nom) if f.name == nom and f.is_file()), None)
+            if fichier and hashlib.sha256(fichier.read_bytes()).hexdigest() != somme:
                 raise CorpusInvalide(f"{nom} ne correspond pas à {m.name} : fichier modifié ou versions mélangées.")
-        if manifest.get("model") and manifest["model"].split("/")[-1] != MODELE_V4.split("/")[-1]:
-            raise CorpusInvalide(f"Embeddings calculés avec {manifest['model']}, attendu {MODELE_V4}.")
+        for nom, n in (("child_chunks", n_child), ("vectors", n_child), ("parent_chunks", n_parent)):
+            if isinstance(manifest.get(nom), int) and manifest[nom] != n:
+                raise CorpusInvalide(f"{m.name} annonce {manifest[nom]} {nom}, trouvé {n}.")
+        if manifest.get("model") and manifest["model"].split("/")[-1] != MODELE_CORPUS.split("/")[-1]:
+            raise CorpusInvalide(f"Embeddings calculés avec {manifest['model']}, attendu {MODELE_CORPUS}.")
+        champs.update(manifest)
+    return champs
+
+
+def _provenance(c: dict) -> str | None:
+    """Schéma de provenance d'un child, ou None s'il est inconnu (le passage n'est alors pas publiable).
+    Une preuve V5 incomplète ou qui ne couvre pas le texte est une erreur : on refuse le corpus."""
+    if c.get("provenance_kind") == "VERIFIED_HTML_XPATH":
+        preuves, cle = c.get("source_evidence") or [], _lire(c, "chunk_id")
+        if not preuves:
+            raise CorpusInvalide(f"Child {cle} : provenance HTML sans preuve (source_evidence vide).")
+        for p in preuves:
+            if not p.get("xpath") or not p.get("course_name") or not re.fullmatch(r"[0-9a-f]{64}", str(p.get("source_sha256"))):
+                raise CorpusInvalide(f"Child {cle} : preuve incomplète (xpath, course_name ou source_sha256).")
+            if p["source_sha256"] != c.get("sha256") or str(p.get("semester")) != str(c.get("semester_number")):
+                raise CorpusInvalide(f"Child {cle} : preuve d'une autre page ou d'un autre semestre.")
+        attendu = " ".join([f"Semestre {c['semester_number']}", *(p["course_name"] for p in preuves)])
+        if " ".join(str(_lire(c, "texte")).split()) not in " ".join(attendu.split()):
+            raise CorpusInvalide(f"Child {cle} : texte absent de ses preuves.")
+        return "VERIFIED_HTML_XPATH"
+    if c.get("source_block_ids") and c.get("version_id") is not None:
+        return "SA42_BLOCS"
+    return None
+
+
+def _semestre(c: dict) -> int | None:
+    valeur = _lire(c, "semestre")
+    if valeur is None:  # V4 : seulement dans le titre
+        trouve = re.fullmatch(r"semestre (\d+)", _normal(_lire(c, "section")).rstrip(" :"))
+        valeur = trouve and trouve.group(1)
+    return int(valeur) if valeur else None
 
 
 @dataclass
-class CorpusV4:
+class CorpusHybride:
     passages: list[dict]  # même ordre que `vecteurs`
     vecteurs: np.ndarray
     fichiers: dict[str, str]  # nom -> sha256
+    manifest: dict = field(default_factory=dict)
+
+    @property
+    def version(self) -> str:
+        return str(self.manifest.get("corpus_version") or "inconnue")
+
+    @property
+    def relectures_manquantes(self) -> list[str]:
+        noms = {"academic_content_verified": "validation académique", "privacy_review_completed": "confidentialité"}
+        return [libelle for cle, libelle in noms.items() if self.manifest.get(cle) is False]
 
     @property
     def statuts(self) -> dict[str, int]:
         return dict(Counter(str(p["statut"] or "ABSENT") for p in self.passages))
 
     @classmethod
-    def lire(cls, dossier: Path | str) -> "CorpusV4":
+    def lire(cls, dossier: Path | str) -> "CorpusHybride":
         dossier = Path(dossier)
         f_child = _un_fichier(dossier, "*child*.jsonl")
         f_parent = _un_fichier(dossier, "*parent*.jsonl")
@@ -165,7 +218,7 @@ class CorpusV4:
         normes = np.linalg.norm(vecteurs, axis=1)
         if not np.isfinite(vecteurs).all() or np.abs(normes - 1).max() > 1e-3:
             raise CorpusInvalide("Embeddings non normalisés (L2) ou valeurs non finies.")
-        _verifier_manifestes(dossier, (f_child, f_parent))
+        manifest = _verifier_manifestes(dossier, f_child, f_parent, len(childs), len(parents))
         ordre = lire_mapping(f_map, len(vecteurs))
         if set(ordre) != set(childs):
             raise CorpusInvalide(f"Mapping et childs différents : {len(set(ordre) ^ set(childs))} identifiant(s) en écart.")
@@ -188,14 +241,14 @@ class CorpusV4:
             passages.append({
                 "chunk_id": cle, "parent_id": str(parent_id), "texte": str(texte),
                 "texte_embedding": str(_lire(c, "texte_embedding") or texte), "parent_texte": str(_lire(parent, "texte") or ""),
-                "statut": _lire(c, "statut"), "ocr_a_valider": bool(c.get("review_required") or parent.get("review_required")),
+                "statut": _lire(c, "statut"), "provenance": _provenance(c), "semestre": _semestre(c), "ocr_a_valider": bool(c.get("review_required") or parent.get("review_required")),
                 # SA-44 marque ses preuves OCR « rag_eligible: false » tant qu'elles ne sont pas relues
                 "rag_eligible": all(str(x.get("rag_eligible", True)).lower() not in ("false", "0") for x in (c, parent)),
                 **{n: champ(n) for n in ("etablissement", "formation", "formation_id", "section", "section_type",
-                                         "source_url", "document_id", "page", "destination")},
+                                         "source_url", "source_sha256", "document_id", "page", "destination")},
             })
         empreintes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in (f_child, f_parent, f_npy, f_map)}
-        return cls(passages, vecteurs, empreintes)
+        return cls(passages, vecteurs, empreintes, manifest)
 
     def verifier_alignement(self, embedder, n: int = 20, seuil: float = 0.99) -> float:
         """Réencode n childs : le vecteur livré doit être le même. Détecte un mapping décalé ou un
@@ -214,16 +267,18 @@ def titre_seul(p: dict) -> bool:
 
 
 def publiable(p: dict) -> bool:
-    return _normal(p["statut"]) in STATUTS_VALIDES and not p["ocr_a_valider"] and p["rag_eligible"] and not _exclu(p)
+    return _normal(p["statut"]) in STATUTS_VALIDES and p["provenance"] is not None and not p["ocr_a_valider"] and p["rag_eligible"] and not _exclu(p)
 
 
 def _exclu(p: dict) -> bool:
     return titre_seul(p) or str(p["destination"] or "").upper().startswith("EXCLUDE")
 
 
-def construire_index(corpus: CorpusV4, dossier: Path | str, modele: str = f"st:{MODELE_V4}", experimental: bool = False,
+def construire_index(corpus: CorpusHybride, dossier: Path | str, modele: str = f"st:{MODELE_CORPUS}", experimental: bool = False,
                      garder_titres: bool = False) -> dict:
     """`garder_titres` : seulement pour mesurer l'effet du filtre des titres seuls. Écrit index.faiss, passages.jsonl et manifest.json ; renvoie le manifest."""
+    if not experimental and corpus.relectures_manquantes:
+        raise CorpusInvalide(f"Publication refusée, relecture à faire : {', '.join(corpus.relectures_manquantes)}.")
     lignes = [i for i, p in enumerate(corpus.passages) if (
         publiable(p) if not experimental else not _exclu(p) or (garder_titres and titre_seul(p)))]
     if not lignes:
@@ -238,10 +293,11 @@ def construire_index(corpus: CorpusV4, dossier: Path | str, modele: str = f"st:{
     contenu = "".join(json.dumps({"faiss_id": i + 1, **corpus.passages[i]}, ensure_ascii=False) + "\n" for i in lignes)
     (dossier / "passages.jsonl").write_text(contenu, encoding="utf-8")
     manifest = {
-        "corpus": "V4", "experimental": experimental, "modele": modele, "dim": int(corpus.vecteurs.shape[1]),
+        "corpus": corpus.version, "experimental": experimental, "modele": modele, "dim": int(corpus.vecteurs.shape[1]),
         "childs_livres": len(corpus.passages), "childs_indexes": len(lignes),
         "titres_seuls": sum(map(titre_seul, corpus.passages)),
         "parents_indexes": len({corpus.passages[i]["parent_id"] for i in lignes}),
+        "provenances": dict(Counter(corpus.passages[i]["provenance"] or "INCONNUE" for i in lignes)),
         "statuts": corpus.statuts, "sources_sha256": corpus.fichiers,
         "passages_sha256": hashlib.sha256(contenu.encode()).hexdigest(),
     }
@@ -251,16 +307,16 @@ def construire_index(corpus: CorpusV4, dossier: Path | str, modele: str = f"st:{
     return manifest
 
 
-class SourceV4(SourcePassages):
+class SourceCorpus(SourcePassages):
     def __init__(self, dossier: Path | str, embedder, experimental: bool = False):
         dossier = Path(dossier)
         try:
             self.manifest = json.loads((dossier / "manifest.json").read_text(encoding="utf-8"))
             contenu = (dossier / "passages.jsonl").read_text(encoding="utf-8")
         except FileNotFoundError as exc:
-            raise CorpusInvalide(f"Index V4 absent de {dossier} : lancer « python -m app.scripts.index_v4 ».") from exc
+            raise CorpusInvalide(f"Index du corpus absent de {dossier} : lancer « python -m app.scripts.index_corpus ».") from exc
         if self.manifest["experimental"] and not experimental:
-            raise CorpusInvalide("Index V4 expérimental (passages non validés) : interdit dans l'API.")
+            raise CorpusInvalide("Index expérimental (passages non validés) : interdit dans l'API.")
         if hashlib.sha256(contenu.encode()).hexdigest() != self.manifest["passages_sha256"]:
             raise CorpusInvalide("passages.jsonl modifié depuis la construction de l'index : reconstruire.")
         self.embedder = embedder

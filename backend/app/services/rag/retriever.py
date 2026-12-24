@@ -103,7 +103,7 @@ class SimulatedRetriever(Retriever):
 
 @lru_cache
 def get_retriever() -> Retriever:
-    """Dépendance FastAPI : moteur choisi par RAG_RETRIEVER (« faiss », « avance », « v4 » ou « simulated »)."""
+    """Dépendance FastAPI : moteur choisi par RAG_RETRIEVER (« faiss », « avance », « corpus » ou « simulated »)."""
     from app.core.config import get_settings
 
     s = get_settings()
@@ -114,8 +114,8 @@ def get_retriever() -> Retriever:
         from app.services.rag.vector_retriever import FaissRetriever
 
         return FaissRetriever(base_publique=s.public_api_url, prefixe_api=s.api_prefix)
-    if choix in ("avance", "v4"):
+    if choix in ("avance", "corpus"):
         from app.services.rag.avance.retriever import creer_retriever_avance
 
         return creer_retriever_avance(choix, s)
-    raise ValueError(f"RAG_RETRIEVER inconnu : {s.rag_retriever!r} (faiss, avance, v4 ou simulated).")
+    raise ValueError(f"RAG_RETRIEVER inconnu : {s.rag_retriever!r} (faiss, avance, corpus ou simulated).")

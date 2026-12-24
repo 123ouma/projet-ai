@@ -123,3 +123,16 @@ def test_api_scan_refuse_puis_texte_relu_retrouve():
         client.post(f"/api/v1/documents/{doc}/retirer", headers=admin)  # un document publié ne se supprime pas
         assert client.delete(f"/api/v1/documents/{doc}", headers=admin).status_code == 204
         indexer()
+
+
+def test_extraction_identique_a_la_copie_d_islem():
+    """ai/extraction (branche SA44-SA45) est la référence ; backend/ en contient une copie car l'image Docker
+    de l'API ne voit que backend/. Modifier l'une sans l'autre fait échouer ce test."""
+    from pathlib import Path
+
+    backend = Path(__file__).resolve().parents[1]
+    reference = backend.parent / "ai" / "extraction"
+    if not reference.is_dir():
+        pytest.skip("ai/ absent (image Docker)")
+    for nom in ("service.py", "pdf_extraction.py", "ocr.py"):
+        assert (reference / nom).read_text(encoding="utf-8") == (backend / "app/services/documents/extraction" / nom).read_text(encoding="utf-8"), nom

@@ -1,4 +1,23 @@
-# SA-53 : recherche avancée sur le corpus V4
+# SA-53 : recherche avancée
+
+| Fichier | Rôle |
+|---|---|
+| `09_SA53_Evaluation_V5.ipynb` | évaluation sur le corpus V5, **à lancer dès réception de l'archive** |
+| `questions_v5.jsonl` | 79 questions : 45 en français, 10 sur les semestres, 12 en anglais, 12 en arabizi |
+| `08_SA53_Advanced_Retrieval.ipynb`, `questions_v4.jsonl` | évaluation V4, figée sur le commit `4af6a79` |
+
+## Adaptation au corpus V5
+- Provenance `VERIFIED_HTML_XPATH` acceptée à côté des blocs SA-42. Refus si une preuve manque, vient d'une autre page ou d'un
+  autre semestre, ou ne couvre pas le texte.
+- Titres seuls résiduels ignorés : les 3 signalés par Islem, et un fragment « M » de `isb-minf`.
+- Publication dans l'API refusée tant que le manifest indique `academic_content_verified` ou `privacy_review_completed` à `false`.
+- Vérifié sur la sortie réelle de `run_pipeline.py`, lancé avec le corpus V4 et des programmes fictifs. Le vrai corpus V5 n'a pas
+  encore été évalué.
+
+BM25 seul, sur V4, par langue : Hit@1 de 0,733 en français (45 questions), 0,667 en arabizi (12) et **0,250 en anglais** (12).
+Les questions en arabizi gardent beaucoup de mots français, ce qui aide BM25. Toutes les questions sont à relire par l'équipe.
+
+# Évaluation sur le corpus V4
 
 `08_SA53_Advanced_Retrieval.ipynb` compare dense, BM25 et hybride, avec et sans Cross-Encoder, pour K = 1, 3, 5, 10.
 Il contient aussi les résultats mesurés et la conclusion. Dans Colab : *Tout exécuter*, puis choisir les deux zips V4 d'Islem. Ils ne sont **pas** dans ce dépôt public : leur manifest
@@ -29,8 +48,8 @@ La recherche seule prend environ 40 ms. Écarter les titres seuls change très p
 
 **À lire avec prudence.** Une question vaut 2,2 points : BM25 et hybride, avec Cross-Encoder, ne sont séparés que par 3 ou 4
 questions. Les questions sont en français et reprennent souvent les mots du corpus, ce qui aide BM25. Sur les 20 questions qui
-en reprennent le moins, BM25 reste devant de peu (Hit@3 : 17 contre 15). Rien n'est mesuré en anglais ni en arabizi, où BM25 ne
-peut presque rien trouver : c'est la raison de garder l'hybride tant que ce test n'est pas fait.
+en reprennent le moins, BM25 reste devant de peu (Hit@3 : 17 contre 15). Ce tableau ne couvre
+ni l'anglais ni l'arabizi, mesurés dans le notebook 09.
 
 ## À corriger dans le corpus V4
 - Environ un child sur quatre n'est qu'un titre (« Programmes », « Semestre 1 ») ; l'index les écarte.

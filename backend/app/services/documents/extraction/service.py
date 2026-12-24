@@ -2,7 +2,7 @@
 import hashlib, io, re
 from pathlib import Path
 
-VERSION = 'sa44-v1'
+VERSION = 'sa44-v5-candidate'
 
 def extract(data, fmt, *, enable_ocr=False):
     blocks, warnings = [], []
@@ -54,13 +54,9 @@ def extract(data, fmt, *, enable_ocr=False):
                                     detail=str(e)
                                 )
                             )
-                for b in page.get_text('blocks', sort=True):
-                    if b[6] == 0: emit('text', b[4], n, bbox=list(b[:4]))
-                try:
-                    if hasattr(page,'find_tables'):
-                        for t in page.find_tables().tables: table(t.extract(), n, bbox=list(t.bbox))
-                    else: warnings.append(dict(code='TABLE_EXTRACTION_UNAVAILABLE',page=n))
-                except Exception: warnings.append(dict(code='TABLE_EXTRACTION_REVIEW',page=n))
+                from .pdf_extraction import extract_native
+                extract_native(page, emit, table, warnings, n)
+
     elif fmt == 'docx':
         from docx import Document
         from docx.text.paragraph import Paragraph
@@ -75,14 +71,26 @@ def extract(data, fmt, *, enable_ocr=False):
     elif fmt in ('html','htm'):
         from bs4 import BeautifulSoup
         soup=BeautifulSoup(data,'html.parser')
-        for tag in soup.select('script,style,noscript,header,footer,nav,aside,form,iframe,[hidden]'): tag.decompose()
+        for tag in soup.select('script,style,noscript,header,footer,nav,aside,form,iframe'): tag.decompose()
+        for tag in list(soup.select('[hidden]')):
+            if tag.parent is not None and not (tag.get('role') == 'tabpanel' or tag.find_parent(attrs={'role':'tabpanel'}) or tag.select_one('[role="tabpanel"]')):
+                tag.decompose()
         body=soup.select_one('main, [role="main"], article') or soup.body or soup
         for tag in body.find_all(['h1','h2','h3','h4','h5','h6','p','li','table']):
             if tag.name=='table':
                 if tag.find_parent('table'): continue
                 table([[c.get_text(' ',strip=True) for c in tr.find_all(['th','td'],recursive=False)] for tr in tag.find_all('tr') if tr.find_parent('table') is tag]); continue
             if tag.find_parent(['table','p','li']): continue
-            emit('heading' if tag.name.startswith('h') else 'paragraph',tag.get_text(' ',strip=True), html_tag=tag.name)
+            panel = tag.find_parent(attrs={'role':'tabpanel'})
+            extra = {}
+            if panel and panel.get('id'):
+                links = body.find_all(attrs={'role':'tab','aria-controls':panel['id']})
+                if len(links) == 1 and panel.get('aria-labelledby') == links[0].get('id'):
+                    extra = dict(panel_id=panel['id'], panel_label=links[0].get_text(' ',strip=True))
+                    m = re.fullmatch(r'Semestre\s+(\d+)', extra['panel_label'], re.I)
+                    if m: extra['semester_number'] = int(m.group(1))
+                else: warnings.append(dict(code='HTML_PANEL_LINK_REVIEW', panel_id=panel['id']))
+            emit('heading' if tag.name.startswith('h') else 'paragraph',tag.get_text(' ',strip=True), html_tag=tag.name, **extra)
         if not blocks: emit('text',body.get_text('\n',strip=True)); warnings.append(dict(code='HTML_FALLBACK_REVIEW'))
     elif fmt in ('md','txt'):
         text=data.decode('utf-8-sig'); buf=[]

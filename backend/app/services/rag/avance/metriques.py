@@ -33,6 +33,36 @@ def charger_questions(chemin: Path | str) -> list[dict]:
     return questions
 
 
+def resoudre(questions: list[dict], passages: list[dict]) -> tuple[list[dict], list[str]]:
+    """Adapte les annotations au corpus chargé. Renvoie (questions évaluables, id des questions écartées).
+
+    Les identifiants absents du corpus sont retirés. Une règle désigne des parents par leur contenu, ce qui
+    résiste à un nouveau chunking : {"formation": "isb-finance", "semestre": 3, "contient": "...", "note": 2}.
+    Une règle sans résultat, ou une question sans plus aucune réponse (note 2), écarte la question.
+    """
+    connus = {p["parent_id"] for p in passages} | {p["chunk_id"] for p in passages}
+    gardees, ecartees = [], []
+    for q in questions:
+        pertinents = {i: n for i, n in q["pertinents"].items() if i in connus}
+        complet = True
+        for r in q.get("regles", []):
+            trouves = {
+                p["parent_id"] for p in passages
+                if p["formation_id"] == r["formation"]
+                and ("semestre" not in r or p["semestre"] == r["semestre"])
+                and ("section_type" not in r or p["section_type"] == r["section_type"])
+                and ("contient" not in r or r["contient"].casefold() in p["parent_texte"].casefold())
+                and " ".join(p["parent_texte"].split()).casefold() != " ".join(str(p["section"] or "").split()).casefold()
+            }
+            complet = complet and bool(trouves)
+            pertinents.update(dict.fromkeys(trouves, int(r.get("note", 2))))
+        if complet and (2 in pertinents.values() or not (q["pertinents"] or q.get("regles"))):
+            gardees.append({**q, "pertinents": pertinents})
+        else:
+            ecartees.append(q["id"])
+    return gardees, ecartees
+
+
 def precision(ids: list[str], pertinents: dict[str, int], k: int) -> float:
     return sum(i in pertinents for i in ids[:k]) / k
 

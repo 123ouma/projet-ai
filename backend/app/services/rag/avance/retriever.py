@@ -1,4 +1,4 @@
-"""Moteurs « avance » et « v4 » de RAG_RETRIEVER : le pipeline avancé derrière le contrat 6.4."""
+"""Moteurs « avance » et « corpus » de RAG_RETRIEVER : le pipeline avancé derrière le contrat 6.4."""
 import logging
 from contextlib import contextmanager
 from dataclasses import replace
@@ -59,11 +59,11 @@ def creer_retriever_avance(choix: str, s) -> RetrieverAvance:
     strategie = Strategie(mode=s.rag_mode.strip().lower(), top_candidats=s.rag_top_candidats, top_final=s.rag_top_final,
                           rerank=s.rag_rerank)
     reranker = CrossEncoderReranker(s.rag_rerank_model) if s.rag_rerank else None
-    if choix == "v4":
-        from app.services.rag.avance.corpus_v4 import MODELE_V4, SourceV4
+    if choix == "corpus":
+        from app.services.rag.avance.corpus_hybride import MODELE_CORPUS, SourceCorpus
         from app.services.vector.embeddings import SentenceTransformerEmbedder
 
-        source = SourceV4(s.rag_v4_index_dir, SentenceTransformerEmbedder(MODELE_V4))
+        source = SourceCorpus(s.rag_corpus_index_dir, SentenceTransformerEmbedder(MODELE_CORPUS))
 
         @contextmanager
         def ouvrir():
