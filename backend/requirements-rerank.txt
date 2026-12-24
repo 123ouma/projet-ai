@@ -1,0 +1,3 @@
+# Facultatif : Cross-Encoder (RAG_RERANK=true) et corpus V4 (MiniLM). Environ 2 Go avec PyTorch.
+-r requirements.txt
+sentence-transformers>=3.0,<7

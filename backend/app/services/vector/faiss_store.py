@@ -140,6 +140,12 @@ class FaissStore:
                 return False
 
     # ---------- Recherche ----------
+    def cosinus(self, vecteur: np.ndarray, ids: list[int]) -> list[float]:
+        """Cosinus exact entre la question et des passages précis (ex. trouvés par BM25)."""
+        requete = np.asarray(vecteur, dtype="float32").reshape(-1)
+        with self._verrou:
+            return [float(self._index.reconstruct(int(i)) @ requete) for i in ids]
+
     def rechercher(self, vecteur: np.ndarray, k: int, autorises: list[int] | None = None) -> list[tuple[int, float]]:
         """Les k vecteurs les plus proches : [(chunk_id, score cosinus)], du meilleur au moins bon.
 

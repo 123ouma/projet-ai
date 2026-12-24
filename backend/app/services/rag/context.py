@@ -23,16 +23,25 @@ def _entete(numero: int, p: Passage) -> str:
     return " — ".join(morceaux)
 
 
-def selectionner_passages(passages: list[Passage], score_minimum: float = SCORE_MINIMUM) -> list[Passage]:
+def selectionner_passages(
+    passages: list[Passage], score_minimum: float = SCORE_MINIMUM, deja_classes: bool = False
+) -> list[Passage]:
     """Garde les passages assez pertinents, sans doublon, du meilleur au moins bon.
+
+    `deja_classes` : le moteur a déjà reclassé et choisi ses passages (reranking, Top-10 -> Top-3).
+    On garde alors son ordre et on n'applique que le seuil absolu : retrier par cosinus, ou écarter
+    un passage loin du meilleur cosinus, annulerait le travail du reranker.
 
     Un passage est gardé si son score atteint le seuil absolu ET la moitié du meilleur score :
     on évite de citer une source qui partage seulement un mot avec la question.
     """
-    tries = sorted(passages, key=lambda x: x.score, reverse=True)
-    if not tries:
+    if not passages:
         return []
-    seuil = max(score_minimum, tries[0].score * RATIO_MEILLEUR)
+    if deja_classes:
+        tries, seuil = passages, score_minimum
+    else:
+        tries = sorted(passages, key=lambda x: x.score, reverse=True)
+        seuil = max(score_minimum, tries[0].score * RATIO_MEILLEUR)
     vus: set[str] = set()
     choisis: list[Passage] = []
     for p in tries:

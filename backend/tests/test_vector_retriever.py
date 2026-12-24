@@ -154,3 +154,46 @@ def test_routes_rag_search_et_answer_de_bout_en_bout(base):
         assert client.post("/api/v1/rag/answer", json={"question": "frais"}).status_code == 503
     finally:
         app.dependency_overrides.clear()
+
+
+@integration
+@pytest.mark.parametrize("mode", ["dense", "lexical", "hybride"])
+def test_moteur_avance_sur_postgresql(base, mode, monkeypatch):
+    from app.core.config import get_settings
+    from app.services.rag.avance.retriever import creer_retriever_avance
+
+    s = get_settings().model_copy(update={"rag_mode": mode, "rag_rerank": False})
+    r = creer_retriever_avance("avance", s)
+    for question in ("Quels sont les frais de scolarité de la licence informatique à l'IIT ?", "remise note interne",
+                     "tarif 2024 périmé", "9999 DT brouillon"):
+        res = r.search(question, top_k=20).results
+        assert not {p.document_id for p in res} & base.INTERDITS, (mode, question)
+    res = r.search("Quels sont les frais de scolarité de la licence informatique à l'IIT ?").results
+    assert res[0].document_id == "TEST-IIT-TARIFS" and len(res) <= 3 and "/fichier" in res[0].source_url
+    assert {p.establishment_code for p in r.search("frais", establishment_code="ISB").results} == {"ISB"}
+
+
+@integration
+def test_moteur_avance_suit_les_retraits(base):
+    """Un document retiré disparaît aussi de BM25, sans redémarrer l'API."""
+    from app.core.config import get_settings
+    from app.core.database import SessionLocal
+    from app.models import Document
+    from app.services.rag.avance.retriever import creer_retriever_avance
+
+    r = creer_retriever_avance("avance", get_settings().model_copy(update={"rag_mode": "lexical", "rag_rerank": False}))
+
+    def trouves():
+        return {p.document_id for p in r.search("master management frais", top_k=20).results}
+
+    def statut(valeur):
+        with SessionLocal() as db:
+            db.query(Document).filter(Document.code == "TEST-ISB-MASTER").update({"statut": valeur})
+            db.commit()
+
+    assert "TEST-ISB-MASTER" in trouves()
+    statut("retire")
+    try:
+        assert "TEST-ISB-MASTER" not in trouves()
+    finally:
+        statut("publie")

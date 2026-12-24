@@ -173,8 +173,34 @@ candidat ── /rag/answer ── SA-53 FaissRetriever ────────
   (un seul traitement en attente), indexe ou retire, statut `en_attente → en_cours → termine | echoue`.
   Erreur passagère (Ollama arrêté…) : nouvel essai automatique (3 max, délai doublé) ; sinon relance
   manuelle `POST /indexation/jobs/{id}/relancer`. Un traitement interrompu est repris au bout de 30 min.
-- **Formats** : PDF (texte, pas d'OCR pour les scans), TXT, MD — 20 Mo max. Passages ~800 caractères,
+- **Formats** : PDF et DOCX (extraction SA-44, tableaux compris), TXT, MD — 20 Mo max. Un PDF scanné est
+  refusé : `python -m app.scripts.ocr_a_valider scan.pdf` produit un texte à relire, puis à déposer. Passages ~800 caractères,
   chevauchement 120, sans déborder d'une page (la page citée est exacte).
+
+## Recherche avancée (SA-53)
+
+`RAG_RETRIEVER` choisit le moteur ; `faiss` reste la valeur par défaut.
+
+| Moteur | Passages | Recherche |
+|---|---|---|
+| `faiss` | documents publiés | dense seule |
+| `avance` | documents publiés | dense + BM25 (RRF), Cross-Encoder, Top-10 → Top-3 |
+| `v4` | corpus V4 **validé** (SA-45) | idem, plus l'extrait du parent |
+
+```bash
+pip install -r requirements-rerank.txt                       # Cross-Encoder et MiniLM (PyTorch)
+python -m app.scripts.index_v4 chemin/vers/v4 --controle     # vérifie la livraison V4, n'écrit rien
+python -m app.scripts.index_v4 chemin/vers/v4                # index servi par l'API
+```
+
+- L'index V4 est refusé si un parent manque, si le mapping a un trou ou est décalé, ou si aucun passage n'est
+  validé. Un index `--experimental` sert à l'évaluation ; l'API refuse de le charger.
+- « … à l'IIT ? » filtre sur l'IIT (`RAG_FILTRE_AUTO`) ; sans résultat, la recherche est refaite sans ce filtre.
+- Si le Cross-Encoder ne se charge pas, la recherche continue sans reranking et l'erreur est dans les logs.
+- `score` reste le cosinus (seuil de SA-54) ; `rerank_score` est la note du Cross-Encoder.
+- `/generate` accepte 2 500 caractères : un parent entier (600 tokens) les remplirait. On envoie donc
+  une fenêtre de 700 caractères autour du child, pour garder 3 sources.
+- Évaluation : `experiments/SA-53/`.
 
 ## Migrations
 

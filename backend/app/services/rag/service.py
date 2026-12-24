@@ -75,7 +75,7 @@ def repondre(
         )
 
     resultats = retriever.search(question, establishment_code=establishment_code, formation_id=formation_id)
-    passages = selectionner_passages(resultats.results)
+    passages = selectionner_passages(resultats.results, deja_classes=getattr(retriever, "classement_final", False))
     if not passages:
         return sans_source()  # rien de pertinent : le LLM n'est pas appelé
 

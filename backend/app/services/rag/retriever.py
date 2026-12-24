@@ -48,6 +48,7 @@ def _mots(texte: str, synonymes: bool = False) -> list[str]:
 
 class Retriever(ABC):
     name: str
+    classement_final = False  # True : l'ordre renvoyé est celui d'un reranker, à ne pas retrier (SA-54)
 
     @abstractmethod
     def search(
@@ -102,7 +103,7 @@ class SimulatedRetriever(Retriever):
 
 @lru_cache
 def get_retriever() -> Retriever:
-    """Dépendance FastAPI : moteur choisi par RAG_RETRIEVER (« faiss » ou « simulated »)."""
+    """Dépendance FastAPI : moteur choisi par RAG_RETRIEVER (« faiss », « avance », « v4 » ou « simulated »)."""
     from app.core.config import get_settings
 
     s = get_settings()
@@ -113,4 +114,8 @@ def get_retriever() -> Retriever:
         from app.services.rag.vector_retriever import FaissRetriever
 
         return FaissRetriever(base_publique=s.public_api_url, prefixe_api=s.api_prefix)
-    raise ValueError(f"RAG_RETRIEVER inconnu : {s.rag_retriever!r} (faiss ou simulated).")
+    if choix in ("avance", "v4"):
+        from app.services.rag.avance.retriever import creer_retriever_avance
+
+        return creer_retriever_avance(choix, s)
+    raise ValueError(f"RAG_RETRIEVER inconnu : {s.rag_retriever!r} (faiss, avance, v4 ou simulated).")

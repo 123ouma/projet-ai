@@ -7,6 +7,9 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# OCR à la demande (app/scripts/ocr_a_valider.py, SA-44)
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-fra && rm -rf /var/lib/apt/lists/*
+
 COPY app ./app
 COPY database /database
 ENV MIGRATIONS_DIR=/database/migrations SEEDS_DIR=/database/seeds

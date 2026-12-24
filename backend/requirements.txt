@@ -9,3 +9,8 @@ python-multipart>=0.0.9,<1
 numpy>=1.26,<3
 faiss-cpu>=1.8,<2
 pypdf>=4.2,<7
+
+# SA-44 - Document extraction
+PyMuPDF
+python-docx
+beautifulsoup4

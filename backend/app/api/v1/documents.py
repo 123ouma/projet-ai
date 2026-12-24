@@ -138,7 +138,7 @@ def get_history(document_id: int, db: Session = Depends(get_db)):
     dependencies=[Depends(require_responsable)],
 )
 def create_document(
-    fichier: UploadFile = File(..., description="PDF, TXT ou MD"),
+    fichier: UploadFile = File(..., description="PDF, DOCX, TXT ou MD"),
     code: str = Form(..., min_length=2, max_length=60, pattern=CODE_PATTERN, examples=["IIT-TARIFS-2026"]),
     titre: str = Form(..., min_length=1, max_length=300),
     type_document: TypeDocument = Form("autre"),
@@ -215,7 +215,7 @@ def update_document(document_id: int, payload: DocumentUpdate, db: Session = Dep
 )
 def add_version(
     document_id: int,
-    fichier: UploadFile = File(..., description="PDF, TXT ou MD"),
+    fichier: UploadFile = File(..., description="PDF, DOCX, TXT ou MD"),
     note: str | None = Form(None, max_length=500),
     db: Session = Depends(get_db),
     stockage: StockageDocuments = Depends(get_stockage),

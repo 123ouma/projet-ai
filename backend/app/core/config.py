@@ -50,7 +50,16 @@ class Settings(BaseSettings):
     chunk_overlap: int = 120  # chevauchement entre deux passages consécutifs
 
     # Recherche pour le RAG (SA-53) : « faiss » (moteur réel) ou « simulated » (corpus de test)
+    # « avance » : mêmes documents que « faiss », avec BM25 + RRF + Cross-Encoder
+    # « v4 » : corpus V4 d'Islem (SA-45), uniquement ses passages validés
     rag_retriever: str = "faiss"
+    rag_mode: str = "hybride"  # dense | lexical | hybride
+    rag_top_candidats: int = 10  # passages notés par le Cross-Encoder
+    rag_top_final: int = 3  # passages transmis au LLM
+    rag_rerank: bool = True  # demande requirements-rerank.txt ; sans lui, l'ordre de recherche est gardé
+    rag_rerank_model: str = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+    rag_filtre_auto: bool = True  # « ... à l'IIT ? » limite la recherche à l'IIT
+    rag_v4_index_dir: Path = _ROOT / "storage" / "faiss_v4"
     # Adresse publique de l'API, pour construire le lien des sources (ex. https://api.smartcampus.tn).
     # Vide : lien relatif /api/v1/documents/{id}/fichier
     public_api_url: str = ""

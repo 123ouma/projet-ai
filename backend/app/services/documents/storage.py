@@ -3,7 +3,7 @@
 Architecture SA-4 §5 : les fichiers sont dans un répertoire dédié (volume persistant en Docker),
 PostgreSQL ne garde que les métadonnées et le chemin relatif.
 
-Formats acceptés : PDF, texte brut et Markdown (ceux que l'indexation SA-49 sait lire).
+Formats acceptés : PDF, Word (.docx), texte brut et Markdown (ceux que l'indexation SA-49 sait lire).
 """
 import hashlib
 import os
@@ -14,7 +14,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-FORMATS = {".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown"}
+FORMATS = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+}
 BLOC = 1024 * 1024
 
 
@@ -54,7 +59,7 @@ class StockageDocuments:
         nom = nom_propre(nom_original or "")
         extension = Path(nom).suffix.lower()
         if extension not in FORMATS:
-            raise FichierInvalide(f"Format non accepté ({extension or 'sans extension'}) : PDF, TXT ou MD uniquement.")
+            raise FichierInvalide(f"Format non accepté ({extension or 'sans extension'}) : PDF, DOCX, TXT ou MD uniquement.")
 
         dossier = self.racine / str(document_id)
         dossier.mkdir(parents=True, exist_ok=True)
@@ -77,6 +82,8 @@ class StockageDocuments:
                 raise FichierInvalide("Le fichier est vide.")
             if extension == ".pdf" and not debut.startswith(b"%PDF-"):
                 raise FichierInvalide("Le fichier n'est pas un PDF valide.")
+            if extension == ".docx" and not debut.startswith(b"PK"):
+                raise FichierInvalide("Le fichier n'est pas un document Word (.docx) valide.")
             sha = empreinte.hexdigest()
             relatif = f"{document_id}/v{version}-{sha[:8]}{extension}"
             os.replace(temporaire, self.racine / relatif)
