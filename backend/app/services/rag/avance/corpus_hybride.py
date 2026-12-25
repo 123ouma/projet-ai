@@ -335,12 +335,13 @@ class SourceCorpus(SourcePassages):
         return derniere[1]
 
     def _autorises(self, f: Filtres) -> list[str] | None:
-        if not f.etablissement and not f.formation:
+        if not f.etablissement and not f.formation and not f.semestre:
             return None
         etab, formation = _normal(f.etablissement), _normal(f.formation)
         return [
             c for c, p in self.passages.items()
             if (not etab or _normal(p["etablissement"]) == etab)
+            and (not f.semestre or p["semestre"] in (None, f.semestre))
             and (not formation or formation in (_normal(p["formation_id"]), _normal(p["formation"])))
         ]
 

@@ -11,11 +11,50 @@
   autre semestre, ou ne couvre pas le texte.
 - Titres seuls résiduels ignorés : les 3 signalés par Islem, et un fragment « M » de `isb-minf`.
 - Publication dans l'API refusée tant que le manifest indique `academic_content_verified` ou `privacy_review_completed` à `false`.
-- Vérifié sur la sortie réelle de `run_pipeline.py`, lancé avec le corpus V4 et des programmes fictifs. Le vrai corpus V5 n'a pas
-  encore été évalué.
+- Vérifié sur la sortie réelle de `run_pipeline.py`, lancé avec le corpus V4 et des programmes fictifs. La V5
+  a ensuite été reconstruite dans Colab avec les vraies pages.
 
 BM25 seul, sur V4, par langue : Hit@1 de 0,733 en français (45 questions), 0,667 en arabizi (12) et **0,250 en anglais** (12).
 Les questions en arabizi gardent beaucoup de mots français, ce qui aide BM25. Toutes les questions sont à relire par l'équipe.
+
+## Résultats sur le corpus V5 (Colab CPU, 25/12/2026)
+| 79 questions, 10 candidats | Hit@1 | Hit@3 | MRR | NDCG@3 | Établissement | Formation |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense | 0,468 | 0,633 | 0,568 | 0,497 | 0,937 | 0,772 |
+| Dense + Cross-Encoder | 0,608 | 0,722 | 0,663 | 0,634 | 0,962 | 0,797 |
+| BM25 | 0,608 | 0,785 | 0,710 | 0,671 | 0,924 | 0,797 |
+| BM25 + Cross-Encoder | 0,759 | 0,861 | 0,809 | 0,765 | 0,975 | 0,911 |
+| Hybride | 0,544 | 0,759 | 0,659 | 0,609 | 0,975 | 0,886 |
+| Hybride + Cross-Encoder | 0,696 | 0,823 | 0,761 | 0,717 | 0,987 | 0,873 |
+
+| Hit@3 par type de question (avec Cross-Encoder) | Français (45) | Semestres (10) | Anglais (12) | Arabizi (12) | Toutes (79) |
+|---|---:|---:|---:|---:|---:|
+| Dense, 10 candidats | 0,778 | 0,300 | 0,917 | 0,667 | 0,722 |
+| BM25, 10 candidats | 0,933 | 0,900 | 0,583 | 0,833 | 0,861 |
+| BM25, 10 + filtre semestre | 0,933 | 1,000 | 0,583 | 0,833 | 0,873 |
+| Hybride, 10 candidats | 0,844 | 0,500 | 0,917 | 0,917 | 0,823 |
+| **Hybride, 10 + filtre semestre** | 0,844 | 0,700 | 0,917 | 0,917 | 0,848 |
+| Hybride, 20 candidats | 0,933 | 0,700 | 0,917 | 0,667 | 0,861 |
+| Hybride, 20 + filtre semestre | 0,933 | 0,800 | 0,917 | 0,667 | 0,873 |
+
+| 45 questions en français, avec Cross-Encoder | Hit@1 | Hit@3 | MRR |
+|---|---:|---:|---:|
+| V4 / V5, BM25 | 0,867 / 0,867 | 0,933 / 0,933 | 0,906 / 0,902 |
+| V4 / V5, hybride | 0,800 / 0,778 | 0,844 / 0,844 | 0,832 / 0,812 |
+
+**Ce qu'on retient**
+- **Le Cross-Encoder améliore les trois stratégies** (+0,10 de MRR en moyenne), pour environ 1,1 s avec 10 candidats et 2,1 s avec 20, sur processeur.
+- **La V5 apporte les programmes par semestre** : ces 10 questions n'avaient aucune réponse exploitable dans V4. Sur les 45 questions en français, V4 et V5 sont équivalentes.
+- **BM25 est le meilleur en français et sur les semestres, mais échoue en anglais** (0,583 contre 0,917 pour l'hybride).
+- **Le filtre par semestre aide** : +2 questions sur 10 pour l'hybride, +1 pour BM25.
+- **Choix proposé : hybride + Cross-Encoder + filtre par semestre, 10 candidats.** C'est la seule configuration à 0,70 ou plus dans chaque groupe. Passer à 20 candidats double le temps pour 2 questions de plus sur 79, et en perd 3 en arabizi.
+
+**Limites**
+- Groupes de 10 à 12 questions : une question y vaut 8 à 10 points. Les écarts entre les meilleures configurations ne sont pas significatifs.
+- Le filtre par semestre a été ajouté après avoir vu les échecs sur ces mêmes questions : à confirmer sur de nouvelles questions.
+- Questions écrites à partir du corpus, à relire par l'équipe ; l'arabizi garde beaucoup de mots français.
+- V5 reconstruite le 25/12/2026 depuis V4 et isb.tn : 172 parents et 381 childs, contre 177 et 390 annoncés par Islem. À comparer avec son archive.
+- Corpus non validé : l'API refuse cet index.
 
 # Évaluation sur le corpus V4
 

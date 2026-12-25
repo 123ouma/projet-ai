@@ -11,7 +11,7 @@ from app.services.rag.avance import corpus_hybride as v4
 from app.services.rag.avance import metriques as m
 from app.services.rag.avance.hybride import BM25, fusion_rrf, mots
 from app.services.rag.avance.pipeline import (
-    Candidat, Filtres, Strategie, detecter_etablissement, extrait_parent, rechercher,
+    Candidat, Filtres, Strategie, detecter_etablissement, detecter_semestre, extrait_parent, rechercher,
 )
 from app.services.rag.avance.reranker import CrossEncoderReranker, Reranker
 from app.services.rag.avance.retriever import RetrieverAvance
@@ -433,3 +433,20 @@ def test_annotations_par_regle(tmp_path):
     gardees, ecartees = m.resoudre(m.charger_questions(f), passages)
     assert {q["id"]: q["pertinents"] for q in gardees} == {"ok": {"P2": 2}, "contenu": {"P1": 2}, "ids": {"P1": 2}}
     assert ecartees == ["vide", "perdu"]
+
+
+@pytest.mark.parametrize("question, attendu", [
+    ("Quelles matières au semestre 3 ?", 3), ("Programme du deuxième semestre", 2), ("matières S5 finance", 5),
+    ("courses in the first semester", 1), ("semestre 1 et semestre 2", None), ("premier de la classe", None), ("semestre 12", None),
+])
+def test_detection_semestre(question, attendu):
+    assert detecter_semestre(question) == attendu
+
+
+def test_filtre_semestre_ecarte_les_autres_semestres(tmp_path):
+    v4.construire_index(v4.CorpusHybride.lire(livraison_v5(tmp_path / "in")), tmp_path / "out", EMB.name)
+    source = v4.SourceCorpus(tmp_path / "out", EMB)
+    assert [p.cle for p in retriever(source).search("licence finance semestre 2").results and rechercher(
+        "licence finance", source, Strategie(rerank=False), filtres=Filtres(semestre=2)).passages] == ["C2"]
+    source.passages["C1"]["semestre"] = None  # passage sans semestre : gardé
+    assert len(rechercher("licence finance", source, Strategie(rerank=False), filtres=Filtres(semestre=2)).passages) == 2

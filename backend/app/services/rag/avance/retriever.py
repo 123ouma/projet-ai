@@ -3,7 +3,9 @@ import logging
 from contextlib import contextmanager
 from dataclasses import replace
 
-from app.services.rag.avance.pipeline import Candidat, Filtres, Strategie, detecter_etablissement, rechercher
+from app.services.rag.avance.pipeline import (
+    Candidat, Filtres, Strategie, detecter_etablissement, detecter_semestre, rechercher,
+)
 from app.services.rag.avance.reranker import Reranker
 from app.services.rag.contract import Passage, SearchResult
 from app.services.rag.retriever import Retriever
@@ -38,6 +40,8 @@ class RetrieverAvance(Retriever):
         strategie = replace(self.strategie, top_final=final, top_candidats=max(self.strategie.top_candidats, final))
         filtres = Filtres(establishment_code, formation_id)
         auto = None
+        if self.filtre_auto:
+            filtres = replace(filtres, semestre=detecter_semestre(query))
         if self.filtre_auto and not establishment_code:
             auto = detecter_etablissement(query)
             filtres = replace(filtres, etablissement=auto)

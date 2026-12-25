@@ -195,6 +195,7 @@ python -m app.scripts.index_corpus chemin/vers/corpus                # index ser
 
 - L'index est refusé si un parent manque, si le mapping a un trou ou est décalé, ou si aucun passage n'est
   validé. Un index `--experimental` sert à l'évaluation ; l'API refuse de le charger.
+- « semestre 3 » écarte les autres semestres, quand le corpus les indique (V5).
 - « … à l'IIT ? » filtre sur l'IIT (`RAG_FILTRE_AUTO`) ; sans résultat, la recherche est refaite sans ce filtre.
 - Si le Cross-Encoder ne se charge pas, la recherche continue sans reranking et l'erreur est dans les logs.
 - `score` reste le cosinus (seuil de SA-54) ; `rerank_score` est la note du Cross-Encoder.

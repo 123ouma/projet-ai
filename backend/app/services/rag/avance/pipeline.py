@@ -9,6 +9,7 @@ stratégies sont donc évaluées dans Colab et exécutées par l'API.
 import logging
 import re
 import time
+import unicodedata
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
 
@@ -25,6 +26,7 @@ ETABLISSEMENTS = ("IIT", "ISB", "ISA", "2i2s")
 class Filtres:
     etablissement: str | None = None
     formation: str | None = None
+    semestre: int | None = None  # écarte les AUTRES semestres ; un passage sans semestre reste permis
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,18 @@ def detecter_etablissement(question: str) -> str | None:
     """« frais de l'IIT ? » -> IIT. Rien si aucun établissement, ou plusieurs (comparaison)."""
     trouves = [e for e in ETABLISSEMENTS if re.search(rf"\b{e}\b", question, re.IGNORECASE)]
     return trouves[0] if len(trouves) == 1 else None
+
+
+_ORDINAUX = {1: "premier|1er|first|1st", 2: "deuxieme|second|2eme|2nd", 3: "troisieme|third|3eme|3rd",
+             4: "quatrieme|fourth|4eme|4th", 5: "cinquieme|fifth|5eme|5th", 6: "sixieme|sixth|6eme|6th"}
+
+
+def detecter_semestre(question: str) -> int | None:
+    """« matières du semestre 3 », « troisième semestre », « semester 3 » -> 3. Rien si plusieurs sont cités."""
+    texte = "".join(c for c in unicodedata.normalize("NFKD", question.casefold()) if not unicodedata.combining(c))
+    trouves = {int(n) for n in re.findall(r"\b(?:semestre|semester|s)\s?([1-6])\b", texte)}
+    trouves |= {n for n, mots in _ORDINAUX.items() if re.search(rf"\b(?:{mots})\s+semest(?:re|er)\b", texte)}
+    return trouves.pop() if len(trouves) == 1 else None
 
 
 def extrait_parent(c: Candidat, limite: int) -> str:
