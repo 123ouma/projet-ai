@@ -74,17 +74,21 @@ async function detail(response: Response): Promise<string> {
   return `Erreur ${response.status}`;
 }
 
-/** SA-37 : envoie un message dans une conversation (l'historique est géré par le backend). */
+/** SA-37 : envoie un message dans une conversation (l'historique est géré par le backend).
+ *  SA-84 : la session appartient au visiteur (cookie, credentials: "include") ou, une fois liée,
+ *  au compte (jeton Bearer). */
 export async function sendChatMessage(
   sessionId: string,
   message: string,
   language: Language,
+  token: string | null = null,
 ): Promise<ChatResponse> {
   let response: Response;
   try {
     response = await fetch(`${API_URL}/assistant/chat/${sessionId}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify({ message, language }),
     });
   } catch {
@@ -92,15 +96,6 @@ export async function sendChatMessage(
   }
   if (!response.ok) throw new AssistantError(await detail(response), response.status);
   return response.json();
-}
-
-/** « Nouvelle conversation » : efface la mémoire de la session (SA-26). */
-export async function resetConversation(sessionId: string): Promise<void> {
-  try {
-    await fetch(`${API_URL}/conversations/${sessionId}`, { method: "DELETE" });
-  } catch {
-    // sans effet si le backend est arrêté : la nouvelle session repart de zéro de toute façon
-  }
 }
 
 export async function getLLMHealth(): Promise<LLMHealth | null> {

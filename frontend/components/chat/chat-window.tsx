@@ -3,12 +3,15 @@
 // Page Chat : dialogue avec l'assistant SmartCampus (SA-36 / SA-37).
 // Chaque message passe par POST /api/v1/assistant/chat/{session_id} :
 // le backend ajoute l'historique de la session et cumule le profil.
+// SA-84 : on discute sans compte (session visiteur SA-25) ; on peut se connecter au milieu du
+// dialogue sans le perdre (liaison SA-29) ; au retour, la conversation est reprise.
 
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { ComptePanel } from "@/components/chat/compte-panel";
 import { construireReponse } from "@/components/chat/replies";
 import {
   AssistantError,
@@ -19,9 +22,22 @@ import {
   type Profil,
   type Understanding,
   getLLMHealth,
-  resetConversation,
   sendChatMessage,
 } from "@/lib/assistant";
+import {
+  type Compte,
+  type MessageMemoire,
+  SessionError,
+  compteLocal,
+  creerSessionVisiteur,
+  deconnexion,
+  historique,
+  lierSession,
+  mesSessions,
+  sessionAccessible,
+  sessionLocale,
+  terminerSession,
+} from "@/lib/session";
 
 type ChatMessage =
   | { id: number; role: "user"; text: string; language: Language }
@@ -35,7 +51,8 @@ type ChatMessage =
       language: Language;
       historySent: number;
     }
-  | { id: number; role: "error"; text: string };
+  | { id: number; role: "error"; text: string }
+  | { id: number; role: "info"; text: string };
 
 type NewMessage = ChatMessage extends infer M ? (M extends ChatMessage ? Omit<M, "id"> : never) : never;
 
@@ -51,8 +68,52 @@ const EXEMPLES: { text: string; language: Language }[] = [
   { text: "I want to register in computer science online", language: "en" },
 ];
 
-function newSessionId(): string {
-  return crypto.randomUUID();
+// Demandes qui demanderont un compte (préinscription, rendez-vous) : on propose de se connecter
+const INTENTIONS_COMPTE: Intent[] = ["registration", "confirm", "reschedule", "cancel"];
+const PROPOSER_APRES = 2; // réponses de l'assistant avant de proposer (une fois) de créer un compte
+
+function cumuler(precedent: Profil | null, u: { intent: Intent; budget_dt: number | null; online: boolean | null }): Profil {
+  return {
+    intent: u.intent,
+    budget_dt: u.budget_dt ?? precedent?.budget_dt ?? null,
+    online: u.online ?? precedent?.online ?? null,
+  };
+}
+
+/** Reprise : reconstruit les bulles à partir de la mémoire SA-26 (réponses enregistrées en JSON par SA-37). */
+function reconstruire(memoire: MessageMemoire[], langue: Language) {
+  const messages: NewMessage[] = [];
+  let profil: Profil | null = null;
+  const intents = new Set<Intent>();
+  let vus = 0;
+  for (const m of memoire) {
+    if (m.role === "user") {
+      messages.push({ role: "user", text: m.content, language: langue });
+    } else if (m.role === "assistant") {
+      let lu: { intent: Intent; budget_dt: number | null; online: boolean | null };
+      try {
+        lu = JSON.parse(m.content);
+      } catch {
+        continue;
+      }
+      const suivant = cumuler(profil, lu);
+      messages.push({
+        role: "assistant",
+        understanding: {
+          ...lu, normalized_message: "", language: langue, pipeline_version: "", model_id: "", mock: false,
+        },
+        profil: suivant,
+        precedent: profil,
+        dejaIntroduits: [...intents],
+        language: langue,
+        historySent: Math.max(0, vus - 1), // messages précédant la question de l'étudiant
+      });
+      intents.add(lu.intent);
+      profil = suivant;
+    }
+    vus += 1;
+  }
+  return { messages, profil, intents };
 }
 
 function formatBudget(budget: number | null): string {
@@ -219,9 +280,66 @@ export function ChatWindow() {
   const nextId = useRef(0);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // SA-84
+  const [compte, setCompte] = useState<Compte | null>(null);
+  const compteRef = useRef<Compte | null>(null);
+  const [panneau, setPanneau] = useState<string | null>(null); // raison affichée dans le panneau de connexion
+  const dejaPropose = useRef(false);
+  const reponses = useRef(0);
+  const [reprise, setReprise] = useState(true);
+
+  function majCompte(c: Compte | null) {
+    compteRef.current = c;
+    setCompte(c);
+    compteLocal.ecrire(c);
+  }
+
+  function majSession(id: string | null) {
+    sessionId.current = id;
+    sessionLocale.ecrire(id);
+  }
+
+  async function restaurer(id: string): Promise<boolean> {
+    const memoire = await historique(id, compteRef.current);
+    if (memoire.length === 0) return false;
+    const r = reconstruire(memoire, language);
+    setMessages(r.messages.map((m) => ({ ...m, id: nextId.current++ }) as ChatMessage));
+    profilRef.current = r.profil;
+    intentsRef.current = r.intents;
+    setProfil(r.profil);
+    reponses.current = r.messages.filter((m) => m.role === "assistant").length;
+    push({ role: "info", text: "Conversation reprise là où vous l'aviez laissée." });
+    return true;
+  }
 
   useEffect(() => {
     getLLMHealth().then(setHealth);
+    // Reprise du dialogue : même navigateur (identifiant gardé) ou, connecté, dernière conversation du compte
+    (async () => {
+      const c = compteLocal.lire();
+      majCompte(c);
+      try {
+        const id = sessionLocale.lire();
+        if (id && (await sessionAccessible(id, c))) {
+          sessionId.current = id;
+          await restaurer(id);
+          return;
+        }
+        majSession(null);
+        if (c) {
+          const [derniere] = await mesSessions(c);
+          if (derniere) {
+            majSession(derniere.session_id);
+            await restaurer(derniere.session_id);
+          }
+        }
+      } catch {
+        // backend arrêté : on démarre une nouvelle conversation au premier message
+      } finally {
+        setReprise(false);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -235,12 +353,23 @@ export function ChatWindow() {
   async function send(text: string, lang: Language) {
     const message = text.trim();
     if (!message || loading) return;
-    sessionId.current ??= newSessionId();
     push({ role: "user", text: message, language: lang });
     setInput("");
     setLoading(true);
     try {
-      const reponse = await sendChatMessage(sessionId.current, message, lang);
+      if (!sessionId.current) majSession(await creerSessionVisiteur());
+      let reponse;
+      try {
+        reponse = await sendChatMessage(sessionId.current!, message, lang, compteRef.current?.token ?? null);
+      } catch (erreur) {
+        // session expirée, terminée ou plus accessible : on en ouvre une nouvelle et on renvoie le message
+        if (!(erreur instanceof AssistantError) || ![401, 403, 404, 410].includes(erreur.status)) throw erreur;
+        majSession(await creerSessionVisiteur());
+        profilRef.current = null;
+        intentsRef.current = new Set();
+        push({ role: "info", text: "Votre ancienne session a expiré : une nouvelle conversation commence." });
+        reponse = await sendChatMessage(sessionId.current!, message, lang, compteRef.current?.token ?? null);
+      }
       push({
         role: "assistant",
         understanding: reponse.understanding,
@@ -253,9 +382,22 @@ export function ChatWindow() {
       profilRef.current = reponse.profil;
       intentsRef.current.add(reponse.understanding.intent);
       setProfil(reponse.profil);
+      reponses.current += 1;
+      // Connexion progressive : jamais obligatoire pour discuter, proposée au bon moment
+      if (!compteRef.current && !dejaPropose.current) {
+        if (INTENTIONS_COMPTE.includes(reponse.understanding.intent)) {
+          dejaPropose.current = true;
+          setPanneau("Pour une préinscription ou un rendez-vous, il vous faudra un compte. Votre conversation est gardée.");
+        } else if (reponses.current >= PROPOSER_APRES) {
+          dejaPropose.current = true;
+          setPanneau("Créez un compte pour garder cette conversation et la reprendre plus tard, même sur un autre appareil.");
+        }
+      }
     } catch (error) {
       const texte =
-        error instanceof AssistantError ? error.message : "Une erreur inattendue est survenue. Réessayez.";
+        error instanceof AssistantError || error instanceof SessionError
+          ? error.message
+          : "Une erreur inattendue est survenue. Réessayez.";
       push({ role: "error", text: texte });
       if (error instanceof AssistantError && (error.status === 503 || error.status === 0)) {
         getLLMHealth().then(setHealth);
@@ -266,13 +408,58 @@ export function ChatWindow() {
     }
   }
 
-  async function nouvelleConversation() {
-    if (sessionId.current) await resetConversation(sessionId.current);
-    sessionId.current = null;
+  function viderConversation() {
+    majSession(null);
     profilRef.current = null;
     intentsRef.current = new Set();
+    reponses.current = 0;
     setMessages([]);
     setProfil(null);
+  }
+
+  async function nouvelleConversation() {
+    if (sessionId.current) await terminerSession(sessionId.current, compteRef.current);
+    viderConversation();
+  }
+
+  /** Connexion au milieu du dialogue : la conversation en cours est rattachée au compte. */
+  async function apresConnexion(c: Compte) {
+    majCompte(c);
+    setPanneau(null);
+    if (!sessionId.current || messages.length === 0) {
+      // rien en cours dans ce navigateur : on reprend la dernière conversation du compte
+      const [derniere] = await mesSessions(c);
+      if (derniere) {
+        majSession(derniere.session_id);
+        if (await restaurer(derniere.session_id)) return;
+      }
+      if (!sessionId.current) {
+        push({ role: "info", text: `Connecté(e) : ${c.user.email}.` });
+        return;
+      }
+    }
+    try {
+      await lierSession(sessionId.current, c);
+      push({ role: "info", text: `Conversation enregistrée sur votre compte (${c.user.email}). Vous pourrez la reprendre plus tard.` });
+    } catch (e) {
+      if (e instanceof SessionError && e.status === 409) {
+        viderConversation();
+        push({ role: "info", text: "Cette conversation appartient à un autre compte : une nouvelle conversation commence." });
+      } else if (e instanceof SessionError && e.status === 410) {
+        viderConversation();
+        push({ role: "info", text: "La conversation avait expiré : une nouvelle conversation commence." });
+      } else {
+        throw e;
+      }
+    }
+  }
+
+  async function seDeconnecter() {
+    if (compteRef.current) await deconnexion(compteRef.current);
+    majCompte(null);
+    viderConversation(); // la conversation reste sur le compte ; ce navigateur repart en visiteur
+    dejaPropose.current = false;
+    push({ role: "info", text: "Vous êtes déconnecté(e). Votre conversation reste sur votre compte." });
   }
 
   return (
@@ -289,8 +476,26 @@ export function ChatWindow() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <StatusBadge health={health} />
+          {compte ? (
+            <>
+              <span className="text-xs text-muted-foreground" title={compte.user.email}>
+                {compte.user.full_name ?? compte.user.email}
+              </span>
+              <Button variant="ghost" onClick={seDeconnecter} disabled={loading}>
+                Se déconnecter
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="ghost"
+              onClick={() => setPanneau("Connectez-vous pour garder cette conversation et la reprendre plus tard.")}
+              disabled={loading}
+            >
+              Se connecter
+            </Button>
+          )}
           <Button variant="outline" onClick={nouvelleConversation} disabled={loading}>
             Nouvelle conversation
           </Button>
@@ -301,7 +506,8 @@ export function ChatWindow() {
         <Card className="h-[600px]">
           <CardContent className="flex min-h-0 flex-1 flex-col gap-4">
             <div className="flex flex-1 flex-col gap-3 overflow-y-auto" aria-live="polite">
-              {messages.length === 0 && (
+              {reprise && <p className="m-auto text-sm text-muted-foreground">Recherche de votre conversation…</p>}
+              {!reprise && messages.length === 0 && (
                 <div className="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center">
                   <p className="text-sm text-muted-foreground">Essayez un exemple :</p>
                   <div className="flex flex-col gap-2">
@@ -344,6 +550,13 @@ export function ChatWindow() {
                         historySent={message.historySent}
                       />
                     </div>
+                  );
+                }
+                if (message.role === "info") {
+                  return (
+                    <p key={message.id} className="mx-auto rounded-full bg-sky-50 px-3 py-1 text-center text-xs text-sky-900">
+                      {message.text}
+                    </p>
                   );
                 }
                 return (
@@ -391,7 +604,7 @@ export function ChatWindow() {
                 aria-label="Votre message"
                 className="flex-1"
               />
-              <Button type="submit" disabled={loading || !input.trim()} className="bg-sky-700 text-white hover:bg-sky-800">
+              <Button type="submit" disabled={loading || reprise || !input.trim()} className="bg-sky-700 text-white hover:bg-sky-800">
                 Envoyer
               </Button>
             </form>
@@ -399,6 +612,9 @@ export function ChatWindow() {
         </Card>
 
         <aside className="flex flex-col gap-4">
+          {panneau && !compte && (
+            <ComptePanel raison={panneau} onConnecte={apresConnexion} onFermer={() => setPanneau(null)} />
+          )}
           <ProfilCard profil={profil} />
           <p className="text-xs text-muted-foreground">
             L&apos;assistant comprend votre demande (intention, budget, préférence en ligne). Les réponses

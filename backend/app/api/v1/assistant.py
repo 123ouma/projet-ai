@@ -8,6 +8,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.core.visitor_session import require_session_access
+from app.models.visitor_session import VisitorSessionRow
 from app.schemas.llm import ChatOut, LLMHealthOut, UnderstandIn, UnderstandOut
 from app.services.llm import LLMBadResponseError, LLMClient, LLMUnavailableError, get_llm_client
 from app.services.llm.conversation import tour_de_dialogue
@@ -28,14 +30,27 @@ def understand(payload: UnderstandIn, llm: LLMClient = Depends(get_llm_client)):
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Erreur de l'assistant : {exc}") from exc
 
 
-@router.post("/chat/{session_id}", response_model=ChatOut)
+@router.post(
+    "/chat/{session_id}",
+    response_model=ChatOut,
+    responses={
+        401: {"description": "Cookie visiteur ou authentification Bearer requis."},
+        403: {"description": "La session appartient à un autre visiteur ou compte."},
+        404: {"description": "Session inexistante."},
+        410: {"description": "Session expirée ou terminée."},
+    },
+)
 def chat(
     session_id: UUID,
     payload: UnderstandIn,
     llm: LLMClient = Depends(get_llm_client),
     memory: ConversationMemory = Depends(get_memory),
+    _: VisitorSessionRow = Depends(require_session_access),
 ):
     """SA-37 : comme /understand, mais avec l'historique de la session.
+
+    SA-84 : la session doit exister (POST /visitor-sessions) et appartenir à l'appelant :
+    cookie visiteur avant connexion, compte (Bearer) une fois la session liée (SA-29).
 
     Le LLM reçoit les messages précédents (champ « history ») pour comprendre
     « oui je confirme » ou « et en ligne ? ». Le profil (budget, en ligne) est

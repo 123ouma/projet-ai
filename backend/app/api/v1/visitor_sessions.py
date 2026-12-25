@@ -74,6 +74,35 @@ def create_visitor_session(
     return session
 
 
+@router.get(
+    "/mine",
+    response_model=list[VisitorSessionOut],
+    responses={401: {"description": "Authentification Bearer requise."}},
+)
+def list_my_sessions(
+    response: Response,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """SA-84 : conversations actives liées au compte, la plus récente d'abord.
+
+    Sert à reprendre le dialogue après connexion, même sur un autre appareil (sans cookie
+    visiteur). Les sessions terminées ou expirées ne sont pas renvoyées.
+    """
+    now = datetime.now(UTC)
+    rows = db.scalars(
+        select(VisitorSessionRow)
+        .where(
+            VisitorSessionRow.linked_user_id == user.user_id,
+            VisitorSessionRow.ended_at.is_(None),
+        )
+        .order_by(VisitorSessionRow.expires_at.desc())
+        .limit(20)
+    ).all()
+    response.headers["Cache-Control"] = "no-store"
+    return [r for r in rows if (r.expires_at if r.expires_at.tzinfo else r.expires_at.replace(tzinfo=UTC)) > now]
+
+
 @router.post(
     "/{session_id}/claim",
     response_model=VisitorSessionOut,

@@ -161,3 +161,22 @@ python -m app.db.migrate --status
 - **Souhaila (SA-36 / SA-37)** : utiliser `memory.context_for_llm(session_id)` pour l'historique
   envoyé au LLM (voir `services/memory/__init__.py`).
 - **Worker** : lancer `python -m app.workers.purge_memory` périodiquement.
+
+## Connexion progressive et reprise du dialogue (SA-84)
+
+Le candidat discute **sans compte** ; il peut se connecter **au milieu** de la conversation sans la perdre.
+
+| Étape | Appel | Détail |
+|---|---|---|
+| Premier message | `POST /visitor-sessions` (SA-25) | session visiteur, jeton dans un cookie HttpOnly |
+| Chaque message | `POST /assistant/chat/{session_id}` | **protégé** par `require_session_access` : cookie du visiteur avant liaison, jeton Bearer du compte après |
+| Connexion proposée | front | après 2 réponses, ou tout de suite pour une préinscription / un rendez-vous ; jamais obligatoire |
+| Connexion / compte | `POST /auth/login` · `/auth/register` (SA-28) | depuis le panneau du chat |
+| Liaison | `POST /visitor-sessions/{id}/claim` (SA-29) | la conversation en cours appartient désormais au compte |
+| Reprise (même navigateur) | `GET /visitor-sessions/{id}` puis `GET /conversations/{id}/messages` | identifiant gardé dans le navigateur |
+| Reprise (autre appareil) | **`GET /visitor-sessions/mine`** (nouveau) | conversations actives du compte, la plus récente d'abord |
+
+Une session expirée (410) ou inaccessible est remplacée par une nouvelle, et le message est renvoyé.
+Limites : la reprise dépend des durées de vie existantes (`VISITOR_SESSION_TTL_MINUTES`,
+`MEMORY_TTL_MINUTES`, `AUTH_TOKEN_TTL_MINUTES`) ; le jeton du compte est gardé dans le `localStorage`
+du navigateur (à remplacer par un cookie HttpOnly en production).
